@@ -85,6 +85,81 @@ pub fn phys_footprint() -> Option<u64> {
     (rc == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
 }
 
+struct HostPort(libc::mach_port_t);
+
+impl HostPort {
+    fn new() -> Option<Self> {
+        let port = unsafe { mach2::mach_init::mach_host_self() };
+        (port != libc::MACH_PORT_NULL as libc::mach_port_t).then_some(Self(port))
+    }
+}
+
+impl Drop for HostPort {
+    fn drop(&mut self) {
+        let task = unsafe { mach2::traps::mach_task_self() };
+        let result = unsafe { mach2::mach_port::mach_port_deallocate(task, self.0) };
+        if result != 0 {
+            log::warn!("No se pudo liberar el puerto Mach del host: {result}");
+        }
+    }
+}
+
+/// Contadores acumulados de CPU del sistema: usuario, sistema, inactivo y nice.
+pub fn system_cpu_ticks() -> Option<[u32; 4]> {
+    let host = HostPort::new()?;
+    let mut info = std::mem::MaybeUninit::<libc::host_cpu_load_info_data_t>::zeroed();
+    let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
+    // SAFETY: el buffer tiene el tipo y tamaño requeridos por HOST_CPU_LOAD_INFO.
+    let result = unsafe {
+        libc::host_statistics(
+            host.0,
+            libc::HOST_CPU_LOAD_INFO,
+            info.as_mut_ptr().cast::<libc::integer_t>(),
+            &mut count,
+        )
+    };
+    if result != 0 || count < libc::HOST_CPU_LOAD_INFO_COUNT {
+        return None;
+    }
+    // SAFETY: host_statistics devolvió éxito y escribió los cuatro contadores.
+    Some(unsafe { info.assume_init() }.cpu_ticks)
+}
+
+/// Memoria física total y memoria disponible aproximada en bytes.
+/// Disponible incluye páginas libres, inactivas y especulativas recuperables.
+pub fn system_memory_bytes() -> Option<(u64, u64)> {
+    let total = sysctl_u64("hw.memsize")?;
+    let page_size = unsafe { libc::vm_page_size } as u64;
+    if page_size == 0 {
+        return None;
+    }
+
+    let host = HostPort::new()?;
+    let mut info = std::mem::MaybeUninit::<libc::vm_statistics64_data_t>::zeroed();
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    // SAFETY: el buffer tiene el tipo y tamaño requeridos por HOST_VM_INFO64.
+    let result = unsafe {
+        libc::host_statistics64(
+            host.0,
+            libc::HOST_VM_INFO64,
+            info.as_mut_ptr().cast::<libc::integer_t>(),
+            &mut count,
+        )
+    };
+    let required_count = ((std::mem::offset_of!(libc::vm_statistics64_data_t, speculative_count)
+        + std::mem::size_of::<libc::natural_t>())
+        / std::mem::size_of::<libc::integer_t>())
+        as libc::mach_msg_type_number_t;
+    if result != 0 || count < required_count {
+        return None;
+    }
+    // SAFETY: host_statistics64 devolvió éxito y escribió la estructura completa.
+    let info = unsafe { info.assume_init() };
+    let available_pages =
+        info.free_count as u64 + info.inactive_count as u64 + info.speculative_count as u64;
+    Some((total, available_pages.saturating_mul(page_size)))
+}
+
 fn sysctl_raw(name: &str, buf: Option<&mut [u8]>) -> Option<usize> {
     let name = CString::new(name).ok()?;
     let (ptr, mut size) = match buf {
@@ -151,5 +226,18 @@ impl Drop for Activity {
         objc2::rc::autoreleasepool(|_| unsafe {
             NSProcessInfo::processInfo().endActivity(&self.0)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{system_cpu_ticks, system_memory_bytes};
+
+    #[test]
+    fn reads_system_cpu_and_memory_counters() {
+        assert!(system_cpu_ticks().is_some());
+        let (total, available) = system_memory_bytes().expect("macOS memory counters available");
+        assert!(total > 0);
+        assert!(available <= total);
     }
 }

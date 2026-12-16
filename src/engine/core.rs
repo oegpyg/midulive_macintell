@@ -394,6 +394,10 @@ pub struct Stats {
     pub record_error: Option<String>,
     pub cpu_percent: f32,
     pub mem_mb: f32,
+    pub cpu_system_available_percent: Option<f32>,
+    pub cpu_logical_cores: Option<u32>,
+    pub memory_total_mb: Option<f32>,
+    pub memory_available_mb: Option<f32>,
     pub gpu: GpuStats,
     /// Codificadores activos (uno por lienzo que emite o graba, más las
     /// calidades de Twitch Enhanced Broadcasting).
@@ -1881,9 +1885,13 @@ impl Engine {
         }
         drop(session);
         stats.record_error = inner.last_record_error.lock().lock().clone();
-        let (cpu, mem) = inner.cpu.lock().sample();
-        stats.cpu_percent = cpu;
-        stats.mem_mb = mem;
+        let resources = inner.cpu.lock().sample();
+        stats.cpu_percent = resources.cpu_percent;
+        stats.mem_mb = resources.memory_mb;
+        stats.cpu_system_available_percent = resources.system_cpu_available_percent;
+        stats.cpu_logical_cores = resources.cpu_logical_cores;
+        stats.memory_total_mb = resources.memory_total_mb;
+        stats.memory_available_mb = resources.memory_available_mb;
         let renderer = inner.renderer.lock().clone();
         stats.gpu = inner.gpu.lock().sample(&renderer);
         stats
@@ -3526,22 +3534,67 @@ mod governor_tests {
     }
 }
 
-/// Uso de CPU (porcentaje de un núcleo) y memoria física del proceso.
+/// Uso de CPU y memoria del proceso, además de capacidad disponible del sistema.
 #[derive(Default)]
 struct CpuSampler {
     last: Option<(Instant, f64)>,
     cpu: f32,
     mem: f32,
+    system_ticks: Option<[u32; 4]>,
+    system_cpu_available_percent: Option<f32>,
+    cpu_logical_cores: Option<u32>,
+    memory_total_mb: Option<f32>,
+    memory_available_mb: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ResourceSample {
+    cpu_percent: f32,
+    memory_mb: f32,
+    system_cpu_available_percent: Option<f32>,
+    cpu_logical_cores: Option<u32>,
+    memory_total_mb: Option<f32>,
+    memory_available_mb: Option<f32>,
+}
+
+fn cpu_idle_percent(previous: [u32; 4], current: [u32; 4]) -> Option<f32> {
+    let deltas: [u64; 4] =
+        std::array::from_fn(|index| current[index].wrapping_sub(previous[index]) as u64);
+    let total: u64 = deltas.iter().sum();
+    const CPU_STATE_IDLE_INDEX: usize = 2;
+    (total > 0).then(|| deltas[CPU_STATE_IDLE_INDEX] as f32 * 100. / total as f32)
+}
+
+#[cfg(test)]
+#[test]
+fn system_cpu_idle_percentage_uses_tick_deltas() {
+    assert_eq!(cpu_idle_percent([0, 0, 0, 0], [10, 10, 50, 10]), Some(62.5));
+    assert_eq!(cpu_idle_percent([0, 0, 0, 0], [0, 0, 0, 0]), None);
+    assert_eq!(
+        cpu_idle_percent([0, 0, u32::MAX - 2, 0], [0, 0, 2, 0]),
+        Some(100.)
+    );
 }
 
 impl CpuSampler {
-    fn sample(&mut self) -> (f32, f32) {
+    fn snapshot(&self) -> ResourceSample {
+        ResourceSample {
+            cpu_percent: self.cpu,
+            memory_mb: self.mem,
+            system_cpu_available_percent: self.system_cpu_available_percent,
+            cpu_logical_cores: self.cpu_logical_cores,
+            memory_total_mb: self.memory_total_mb,
+            memory_available_mb: self.memory_available_mb,
+        }
+    }
+
+    fn sample(&mut self) -> ResourceSample {
         let now = Instant::now();
         if self
             .last
             .is_some_and(|(t, _)| now.saturating_duration_since(t) < Duration::from_millis(900))
         {
-            return (self.cpu, self.mem);
+            return self.snapshot();
         }
         let total = platform::process::cpu_time_secs();
         if let Some((t, prev)) = self.last {
@@ -3554,7 +3607,30 @@ impl CpuSampler {
         if let Some(footprint) = platform::process::phys_footprint() {
             self.mem = footprint as f32 / (1024.0 * 1024.0);
         }
-        (self.cpu, self.mem)
+        match platform::process::system_cpu_ticks() {
+            Some(ticks) => {
+                self.system_cpu_available_percent = self
+                    .system_ticks
+                    .and_then(|previous| cpu_idle_percent(previous, ticks));
+                self.system_ticks = Some(ticks);
+            }
+            None => {
+                self.system_ticks = None;
+                self.system_cpu_available_percent = None;
+            }
+        }
+        self.cpu_logical_cores = platform::process::sysctl_u64("hw.logicalcpu")
+            .and_then(|cores| u32::try_from(cores).ok())
+            .filter(|&cores| cores > 0);
+        if let Some((total, available)) = platform::process::system_memory_bytes() {
+            let mb = 1024.0 * 1024.0;
+            self.memory_total_mb = Some(total as f32 / mb);
+            self.memory_available_mb = Some(available as f32 / mb);
+        } else {
+            self.memory_total_mb = None;
+            self.memory_available_mb = None;
+        }
+        self.snapshot()
     }
 }
 

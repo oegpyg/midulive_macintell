@@ -111,7 +111,7 @@ pub fn open(main: Entity<MainView>, window: &mut Window, cx: &mut App) {
     let body = cx.new(|_| super::measured::Measured::new(panel));
     window.open_dialog(cx, move |dialog, _, cx| {
         dialog
-            .title("GPU")
+            .title(tr("Recursos del equipo", "System resources"))
             .w(px(560.))
             .child(super::measured::Measured::element(&body, cx))
     });
@@ -220,7 +220,11 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
     };
     let usage = match (s.gpu.utilization, s.gpu.utilization_avg) {
         (Some(u), Some(avg)) => (
-            trf!("{u:.0} % en todo el sistema", "{u:.0}% system-wide"),
+            trf!(
+                "{u:.0} % usada · {:.0} % disponible aprox.",
+                "{u:.0}% used · {:.0}% approx. available",
+                (100. - u).clamp(0., 100.)
+            ),
             Some(if avg >= gpu::BUSY_PERCENT {
                 Level::Warn
             } else {
@@ -228,6 +232,38 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
             }),
         ),
         _ => (tr("No disponible", "Not available").to_string(), None),
+    };
+    let cpu_process = match s.cpu_logical_cores {
+        Some(cores) => trf!(
+            "{:.1} % de un núcleo · {:.1} % del total",
+            "{:.1}% of one core · {:.1}% of total",
+            s.cpu_percent,
+            s.cpu_percent / cores as f32
+        ),
+        None => trf!("{:.1} % de un núcleo", "{:.1}% of one core", s.cpu_percent),
+    };
+    let system_memory = match (s.memory_available_mb, s.memory_total_mb) {
+        (Some(available), Some(total)) => trf!(
+            "{} disponible / {} total",
+            "{} available / {} total",
+            super::format_bytes((available * 1024. * 1024.) as u64),
+            super::format_bytes((total * 1024. * 1024.) as u64)
+        ),
+        _ => tr("No disponible", "Not available").to_string(),
+    };
+    let metal_memory = match (s.gpu.metal_allocated_mb, s.gpu.metal_recommended_mb) {
+        (Some(allocated), Some(recommended)) => trf!(
+            "{} asignados / {} recomendados",
+            "{} allocated / {} recommended",
+            super::format_bytes((allocated * 1024. * 1024.) as u64),
+            super::format_bytes((recommended * 1024. * 1024.) as u64)
+        ),
+        (Some(allocated), None) => trf!(
+            "{} asignados (presupuesto no disponible)",
+            "{} allocated (budget unavailable)",
+            super::format_bytes((allocated * 1024. * 1024.) as u64)
+        ),
+        _ => tr("No disponible", "Not available").to_string(),
     };
     let thermal = match s.gpu.thermal {
         Thermal::Nominal => ("Normal", Level::Ok),
@@ -249,6 +285,55 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
     };
     v_flex()
         .text_sm()
+        .child(
+            div()
+                .pb_1()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(tr("Recursos del equipo", "System resources")),
+        )
+        .child(row(
+            tr("CPU Midulive", "Midulive CPU"),
+            cpu_process,
+            None,
+        ))
+        .child(row(
+            tr("CPU disponible", "CPU available"),
+            s.cpu_system_available_percent
+                .map(|available| trf!("{available:.0} % libre", "{available:.0}% idle"))
+                .unwrap_or_else(|| tr("No disponible", "Not available").into()),
+            None,
+        ))
+        .child(row(
+            tr("Núcleos lógicos", "Logical cores"),
+            s.cpu_logical_cores
+                .map(|cores| cores.to_string())
+                .unwrap_or_else(|| tr("No disponible", "Not available").into()),
+            None,
+        ))
+        .child(row(
+            tr("RAM Midulive", "Midulive memory"),
+            super::format_bytes((s.mem_mb * 1024. * 1024.) as u64),
+            None,
+        ))
+        .child(row(
+            tr("RAM disponible", "Memory available"),
+            system_memory,
+            None,
+        ))
+        .child(row(
+            tr("Memoria Metal", "Metal memory"),
+            metal_memory,
+            None,
+        ))
+        .child(
+            div()
+                .pt_2()
+                .pb_1()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(tr("Procesamiento de vídeo", "Video processing")),
+        )
         .child(row(
             tr("Composición", "Compositing"),
             composition,
@@ -283,6 +368,16 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
                 Level::Ok
             }),
         ))
+        .child(
+            div()
+                .pt_1()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(tr(
+                    "CPU disponible y uso de GPU son métricas del sistema; CPU/RAM de Midulive y memoria Metal son del proceso. RAM disponible estima páginas libres y recuperables; el presupuesto Metal es orientativo.",
+                    "Available CPU and GPU usage are system-wide; Midulive CPU/memory and Metal memory belong to the process. Available memory estimates free and reclaimable pages; the Metal budget is approximate.",
+                )),
+        )
 }
 
 fn encoder_name(kind: EncoderKind, status: Option<&EncoderStatus>) -> String {

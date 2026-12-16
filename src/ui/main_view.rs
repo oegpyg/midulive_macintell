@@ -5141,6 +5141,10 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
     } else {
         0.
     };
+    let cpu_status = s
+        .cpu_system_available_percent
+        .map(|available| format!("{:.0}%/{:.0}%", s.cpu_percent, available))
+        .unwrap_or_else(|| format!("{:.0}%/--", s.cpu_percent));
     // Desglose por destino para el tooltip.
     let dropped_detail = s
         .dests
@@ -5316,16 +5320,43 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
         })
         .child(fps_status(main, cx))
         .child(super::gpu::status_item(main, cx))
-        .child(item(
-            Some(Icon::new(IconName::Cpu)),
-            steady(format!("{:.1} %", s.cpu_percent), "000.0 %"),
-            muted,
-        ))
-        .child(item(
-            Some(Icon::new(IconName::MemoryStick)),
-            steady(format!("{:.0} MB", s.mem_mb), "0000 MB"),
-            muted,
-        ))
+        .child({
+            let main = main.clone();
+            item(
+                Some(Icon::new(IconName::Cpu)),
+                steady(cpu_status, "000%/000%"),
+                muted,
+            )
+            .id("cpu-status")
+            .debug_selector(|| "cpu-status".into())
+            .cursor_pointer()
+            .tooltip(move |window, cx| {
+                Tooltip::new(tr(
+                    "CPU de Midulive (por núcleo) / CPU disponible en el equipo. Haz clic para ver más detalles.",
+                    "Midulive CPU (per core) / CPU available on the system. Click for more details.",
+                ))
+                .build(window, cx)
+            })
+            .on_click(move |_, window, cx| super::gpu::open(main.clone(), window, cx))
+        })
+        .child({
+            let main = main.clone();
+            item(
+                Some(Icon::new(IconName::MemoryStick)),
+                steady(format!("{:.0} MB", s.mem_mb), "0000 MB"),
+                muted,
+            )
+            .id("memory-status")
+            .cursor_pointer()
+            .tooltip(move |window, cx| {
+                Tooltip::new(tr(
+                    "RAM de Midulive. Haz clic para ver los recursos del equipo.",
+                    "Midulive memory. Click to view system resources.",
+                ))
+                .build(window, cx)
+            })
+            .on_click(move |_, window, cx| super::gpu::open(main.clone(), window, cx))
+        })
 }
 
 /// Fps de la barra de estado: los que da el render y, al hacer clic, un menú

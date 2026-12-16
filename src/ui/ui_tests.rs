@@ -900,19 +900,21 @@ fn status_bar_fps_menu_changes_the_frame_rate(cx: &mut TestAppContext) {
 fn status_bar_numbers_keep_their_width(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
     let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
-    let mut layout = |cpu: f32, mem: f32, gpu: f32, fps: f32| {
+    let mut layout = |cpu: f32, cpu_available: f32, mem: f32, gpu: f32, fps: f32| {
         main.update(&mut vcx, |m, cx| {
             m.stats.cpu_percent = cpu;
+            m.stats.cpu_system_available_percent = Some(cpu_available);
             m.stats.mem_mb = mem;
             m.stats.gpu.utilization = Some(gpu);
             m.stats.render_fps = fps;
             cx.notify();
         });
         vcx.update(|window, cx| frame(window, cx));
-        ["fps-status", "gpu-status"].map(|selector| vcx.debug_bounds(selector).expect(selector))
+        ["cpu-status", "fps-status", "gpu-status"]
+            .map(|selector| vcx.debug_bounds(selector).expect(selector))
     };
-    let narrow = layout(1.1, 9., 1., 1.);
-    let wide = layout(188.8, 8888., 100., 60.);
+    let narrow = layout(1.1, 1., 9., 1., 1.);
+    let wide = layout(188.8, 100., 8888., 100., 60.);
     assert_eq!(narrow, wide);
     main.update(&mut vcx, |m, _| m.engine.shutdown());
 }

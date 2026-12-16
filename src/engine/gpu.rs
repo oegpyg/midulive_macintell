@@ -5,6 +5,7 @@
 use crate::config::EncoderKind;
 use crate::i18n::tr;
 use objc2_foundation::{NSProcessInfo, NSProcessInfoThermalState};
+use objc2_metal::MTLDevice as _;
 use std::time::{Duration, Instant};
 
 /// Estado del compositor Metal.
@@ -46,6 +47,10 @@ pub struct GpuStats {
     pub utilization: Option<f32>,
     /// Media de los últimos segundos: los avisos no saltan por un pico suelto.
     pub utilization_avg: Option<f32>,
+    /// Memoria Metal asignada por Midulive en el dispositivo predeterminado.
+    pub metal_allocated_mb: Option<f32>,
+    /// Presupuesto recomendado aproximado del dispositivo Metal.
+    pub metal_recommended_mb: Option<f32>,
     pub thermal: Thermal,
     pub low_power_mode: bool,
 }
@@ -56,6 +61,8 @@ pub(crate) struct GpuSampler {
     last: Option<Instant>,
     utilization: Option<f32>,
     avg: Option<f32>,
+    metal_allocated_mb: Option<f32>,
+    metal_recommended_mb: Option<f32>,
     thermal: Thermal,
     low_power_mode: bool,
 }
@@ -73,6 +80,11 @@ impl GpuSampler {
                 _ => None,
             };
             self.utilization = device_utilization(registry_id);
+            (self.metal_allocated_mb, self.metal_recommended_mb) = if registry_id.is_some() {
+                metal_memory()
+            } else {
+                (None, None)
+            };
             self.avg = match (self.avg, self.utilization) {
                 (Some(avg), Some(u)) => Some(avg + (u - avg) * 0.35),
                 (_, u) => u,
@@ -92,6 +104,8 @@ impl GpuSampler {
             renderer: renderer.clone(),
             utilization: self.utilization,
             utilization_avg: self.avg,
+            metal_allocated_mb: self.metal_allocated_mb,
+            metal_recommended_mb: self.metal_recommended_mb,
             thermal: self.thermal,
             low_power_mode: self.low_power_mode,
         }
@@ -104,6 +118,20 @@ impl GpuSampler {
 /// Con varias GPU se queda con la del compositor; si no la encuentra, la más usada.
 fn device_utilization(registry_id: Option<u64>) -> Option<f32> {
     platform::iokit::accelerator_utilization(registry_id)
+}
+
+fn metal_memory() -> (Option<f32>, Option<f32>) {
+    objc2::rc::autoreleasepool(|_| {
+        let device = objc2_metal::MTLCreateSystemDefaultDevice()?;
+        let mb = 1024.0 * 1024.0;
+        let allocated = device.currentAllocatedSize() as f32 / mb;
+        let recommended = device.recommendedMaxWorkingSetSize();
+        Some((
+            Some(allocated),
+            (recommended > 0).then_some(recommended as f32 / mb),
+        ))
+    })
+    .unwrap_or((None, None))
 }
 
 // ---------- Diagnóstico ----------
