@@ -2434,7 +2434,7 @@ impl Render for TopBar {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().font_bold().text_sm().child("Midulive"))
+                    .child(div().font_bold().text_sm().child("PadelGuarani"))
                     .child(
                         div()
                             .text_color(theme.muted_foreground)
@@ -4567,8 +4567,8 @@ impl Dock {
                     .text_color(theme.muted_foreground)
                     .truncate()
                     .child(tr(
-                        "Todo lo que suena en el Mac (excepto Midulive)",
-                        "Everything playing on the Mac (except Midulive)",
+                        "Todo lo que suena en el Mac (excepto esta)",
+                        "Everything playing on the Mac (except esta)",
                     ))
                     .into_any_element(),
                 audio.system_enabled,

@@ -6,7 +6,7 @@ Requires macOS 14 or later and stable Rust.
 cargo run --release          # run
 cargo fast                   # incremental development build, then run ./target/debug/midulive
 cargo test                   # tests, including UI tests in a headless window (run them in debug)
-./scripts/bundle.sh          # build dist/Midulive.app, sign it and install it in /Applications
+./scripts/bundle.sh          # build dist/PadelGuaraniLive.app, sign it and install it in /Applications
 ./scripts/make-icon.py       # regenerate the pixel-art icon (resources/AppIcon.icns)
 ./scripts/licenses.sh        # regenerate THIRD_PARTY_LICENSES.md after changing dependencies
 ./scripts/release.sh 0.2.0   # publish a release (see below)
@@ -81,7 +81,7 @@ The app logs to `~/Library/Logs/Midulive/midulive.log` (`MIDULIVE_LOG_DIR` to ch
 `MIDULIVE_FAULTS` simulates failures to rehearse recovery (seconds after each capture starts; each happens once): `screen-stop`, `camera-stall`, `mic-stall`.
 
 ```sh
-open -n -a /Applications/Midulive.app --env MIDULIVE_FAULTS=screen-stop=15,camera-stall=20,mic-stall=25
+open -n -a /Applications/PadelGuaraniLive.app --env MIDULIVE_FAULTS=screen-stop=15,camera-stall=20,mic-stall=25
 ```
 
 End-to-end test without the UI (composites, encodes, records and streams):

@@ -68,7 +68,7 @@ trap 'status=$?; [ "$status" = 0 ] || undo' EXIT
 trap 'exit 130' INT TERM
 
 ./scripts/package.sh
-xcrun stapler validate dist/Midulive.app >/dev/null || die "la app no ha salido notarizada"
+xcrun stapler validate dist/PadelGuaraniLive.app >/dev/null || die "la app no ha salido notarizada"
 
 ZIP="dist/Midulive-$VERSION-macos-arm64.zip"
 NOTES=dist/release-notes.md

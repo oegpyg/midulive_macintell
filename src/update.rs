@@ -18,10 +18,11 @@ use std::time::Duration;
 
 /// Repositorio de GitHub del que salen las versiones.
 pub const REPO: &str = "midudev/midulive";
-const BUNDLE_ID: &str = "dev.midu.midulive";
+const BUNDLE_ID: &str = "com.padelguarani.live";
 /// Equipo del certificado «Developer ID Application» que firma las versiones.
 const TEAM_ID: &str = "P4DNBM9D8V";
-const APP_NAME: &str = "Midulive.app";
+const APP_NAME: &str = "PadelGuaraniLive.app";
+const LEGACY_APP_NAME: &str = "Midulive.app";
 /// La app comprimida ocupa unos 10 MB: el límite sólo evita llenar la memoria.
 const MAX_DOWNLOAD: usize = 256 * 1024 * 1024;
 
@@ -273,7 +274,7 @@ pub fn note_sections(notes: &str) -> Vec<(String, Vec<String>)> {
     sections
 }
 
-/// La app que está abierta (`…/Midulive.app`), o `None` si no se ejecuta desde un
+/// La app que está abierta (`…/PadelGuaraniLive.app`), o `None` si no se ejecuta desde un
 /// bundle (`cargo run`).
 pub fn running_app() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -367,14 +368,14 @@ pub fn prepare(
         .map(|e| e.file_name())
         .collect();
     ensure!(
-        entries == [APP_NAME],
+        entries.len() == 1 && supported_app_name(entries[0].as_os_str()),
         "{}",
         tr(
-            "El zip no contiene sólo Midulive.app",
-            "The zip doesn't contain only Midulive.app"
+            "El zip no contiene una app compatible de PadelGuarani",
+            "The zip doesn't contain a supported app bundle"
         )
     );
-    let new_app = unzipped.join(APP_NAME);
+    let new_app = unzipped.join(&entries[0]);
     verify(&new_app, &release.version)?;
     Ok(new_app)
 }
@@ -453,8 +454,8 @@ pub fn install_when_closed(new_app: &Path, app: &Path) -> Result<()> {
 }
 
 /// `midulive --finish-update <pid> <app nueva> <app>`: espera a que se cierre la
-/// app `pid`, intercambia las dos de una vez y abre la nueva. Si algo falla,
-/// abre la de antes y lo deja anotado para que lo cuente al abrirse.
+/// app `pid`, instala el bundle nuevo y lo abre. Si algo falla, abre la versión
+/// anterior y lo deja anotado para que lo cuente al abrirse.
 pub fn finish(args: &[String]) -> i32 {
     let at = args.iter().position(|a| a == FINISH_FLAG).unwrap_or(0);
     let (Some(pid), Some(new_app), Some(app)) = (
@@ -468,7 +469,7 @@ pub fn finish(args: &[String]) -> i32 {
     let (new_app, app) = (Path::new(new_app), Path::new(app));
     // Sólo se trabaja dentro de la carpeta de actualizaciones de esa app.
     let stage = staging_dir(app);
-    if !new_app.starts_with(&stage) || new_app.file_name() != Some(APP_NAME.as_ref()) {
+    if !new_app.starts_with(&stage) || !new_app.file_name().is_some_and(supported_app_name) {
         log::error!(
             "{FINISH_FLAG}: {} no está en {}",
             new_app.display(),
@@ -479,17 +480,18 @@ pub fn finish(args: &[String]) -> i32 {
     let deadline = std::time::Instant::now() + WAIT_FOR_EXIT;
     while ::platform::process::is_alive(pid) {
         if std::time::Instant::now() > deadline {
-            log::warn!("Midulive no se ha cerrado: la actualización se descarta");
+            log::warn!("PadelGuarani no se ha cerrado: la actualización se descarta");
             clean(&stage);
             return 1;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    match ::platform::fs::swap(new_app, app) {
-        Ok(()) => {
-            log::info!("Versión nueva instalada en {}", app.display());
+    let launch_app = match install_bundle(new_app, app) {
+        Ok(installed_app) => {
+            log::info!("Versión nueva instalada en {}", installed_app.display());
             // Que Finder y el Dock vean la versión nueva aunque la carpeta conserve su fecha.
-            let _ = Command::new("/usr/bin/touch").arg(app).status();
+            let _ = Command::new("/usr/bin/touch").arg(&installed_app).status();
+            installed_app
         }
         Err(error) => {
             log::error!("No se pudo reemplazar {}: {error}", app.display());
@@ -502,9 +504,10 @@ pub fn finish(args: &[String]) -> i32 {
                     ),
                 );
             }
+            app.to_path_buf()
         }
-    }
-    // Tras el intercambio, en la carpeta de la actualización queda la versión anterior.
+    };
+    // Tras la instalación, en la carpeta de la actualización queda la versión anterior.
     clean(&stage);
     // La app se vuelve a abrir con el mismo perfil y la misma carpeta de registro.
     let mut open = Command::new("/usr/bin/open");
@@ -515,13 +518,65 @@ pub fn finish(args: &[String]) -> i32 {
             open.arg("--env").arg(pair);
         }
     }
-    match open.arg(app).status() {
+    match open.arg(&launch_app).status() {
         Ok(status) if status.success() => 0,
         other => {
-            log::error!("No se pudo abrir {}: {other:?}", app.display());
+            log::error!("No se pudo abrir {}: {other:?}", launch_app.display());
             1
         }
     }
+}
+
+fn install_bundle(new_app: &Path, app: &Path) -> std::io::Result<PathBuf> {
+    let target = app.parent().unwrap_or(Path::new("/")).join(APP_NAME);
+    if target == app {
+        ::platform::fs::swap(new_app, app)?;
+        return Ok(target);
+    }
+
+    if target.exists() {
+        ::platform::fs::swap(new_app, &target)?;
+        if let Err(error) = std::fs::remove_dir_all(app) {
+            log::warn!(
+                "No se pudo retirar el bundle antiguo {}: {error}",
+                app.display()
+            );
+        }
+        return Ok(target);
+    }
+
+    let backup = app.with_file_name(format!(
+        ".{}.migration-backup",
+        app.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    if backup.exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("ya existe la copia de migración {}", backup.display()),
+        ));
+    }
+    std::fs::rename(app, &backup)?;
+    if let Err(error) = std::fs::rename(new_app, &target) {
+        if let Err(restore_error) = std::fs::rename(&backup, app) {
+            log::error!(
+                "No se pudo restaurar {} desde {}: {restore_error}",
+                app.display(),
+                backup.display()
+            );
+        }
+        return Err(error);
+    }
+    if let Err(error) = std::fs::remove_dir_all(&backup) {
+        log::warn!(
+            "No se pudo retirar la copia de migración {}: {error}",
+            backup.display()
+        );
+    }
+    Ok(target)
+}
+
+fn supported_app_name(name: &std::ffi::OsStr) -> bool {
+    name == APP_NAME || name == LEGACY_APP_NAME
 }
 
 fn failure_marker() -> Option<PathBuf> {
@@ -731,11 +786,66 @@ mod tests {
         let translocated = Path::new("/private/var/folders/x/AppTranslocation/ABC/d/Midulive.app");
         assert!(install_blocker(Some(translocated)).is_some());
         assert!(install_blocker(Some(Path::new("/System/Applications/Midulive.app"))).is_some());
+        assert!(
+            install_blocker(Some(Path::new("/System/Applications/PadelGuaraniLive.app"))).is_some()
+        );
         let dir = std::env::temp_dir().join(format!("midulive-blocker-{}", std::process::id()));
         let app = dir.join(APP_NAME);
         std::fs::create_dir_all(&app).unwrap();
         assert_eq!(install_blocker(Some(&app)), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn migrates_the_old_bundle_name_on_update() {
+        let dir = std::env::temp_dir().join(format!("midulive-migration-{}", std::process::id()));
+        let stage = dir.join("stage");
+        let old_app = dir.join("Midulive.app");
+        let new_app = stage.join(APP_NAME);
+        std::fs::create_dir_all(&old_app).unwrap();
+        std::fs::create_dir_all(&new_app).unwrap();
+        std::fs::write(old_app.join("version"), "old").unwrap();
+        std::fs::write(new_app.join("version"), "new").unwrap();
+
+        let installed = install_bundle(&new_app, &old_app).unwrap();
+
+        assert_eq!(installed, dir.join(APP_NAME));
+        assert_eq!(
+            std::fs::read_to_string(installed.join("version")).unwrap(),
+            "new"
+        );
+        assert!(!old_app.exists());
+        assert!(!new_app.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn accepts_the_legacy_bundle_name_for_updates() {
+        assert!(supported_app_name(std::ffi::OsStr::new(APP_NAME)));
+        assert!(supported_app_name(std::ffi::OsStr::new(LEGACY_APP_NAME)));
+        assert!(!supported_app_name(std::ffi::OsStr::new("Other.app")));
+    }
+
+    #[test]
+    fn updates_the_new_bundle_name_in_place() {
+        let dir = std::env::temp_dir().join(format!("midulive-update-{}", std::process::id()));
+        let stage = dir.join("stage");
+        let app = dir.join(APP_NAME);
+        let new_app = stage.join(APP_NAME);
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&new_app).unwrap();
+        std::fs::write(app.join("version"), "old").unwrap();
+        std::fs::write(new_app.join("version"), "new").unwrap();
+
+        let installed = install_bundle(&new_app, &app).unwrap();
+
+        assert_eq!(installed, app);
+        assert_eq!(std::fs::read_to_string(app.join("version")).unwrap(), "new");
+        assert_eq!(
+            std::fs::read_to_string(new_app.join("version")).unwrap(),
+            "old"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>Midulive</string>
+	<string>PadelGuarani</string>
 	<key>CFBundleDisplayName</key>
-	<string>Midulive</string>
+	<string>PadelGuarani</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.midu.midulive</string>
+	<string>com.padelguarani.live</string>
 	<key>CFBundleExecutable</key>
-	<string>midulive</string>
+	<string>PadelGuaraniLive</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.0</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Miguel Ángel Durán (midudev). GPL-3.0.</string>
+	<string>© 2026 Padel Guarani. GPL-3.0.</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
@@ -40,13 +40,13 @@
 		<string>es</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Midulive uses the camera as a video source for your streams and recordings.</string>
+	<string>PadelGuarani uses the camera as a video source for your streams and recordings.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Midulive uses the microphone as an audio source for your streams and recordings.</string>
+	<string>PadelGuarani uses the microphone as an audio source for your streams and recordings.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Midulive captures the screens and windows you add as sources.</string>
+	<string>PadelGuarani captures the screens and windows you add as sources.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Midulive captures system audio to include it in your streams.</string>
+	<string>PadelGuarani captures system audio to include it in your streams.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Fuentes de navegador: overlays en http (p. ej. localhost). Sólo afecta a WebKit. -->

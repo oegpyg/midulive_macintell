@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compila en release, genera dist/Midulive.app y lo instala en /Applications.
+# Compila en release, genera dist/PadelGuaraniLive.app y lo instala en /Applications.
 #
 # La firma usa siempre el mismo certificado para que macOS conserve los permisos
 # (cámara, micrófono, grabación de pantalla) entre versiones. Por defecto toma el
@@ -7,30 +7,33 @@
 # MIDULIVE_SIGN_IDENTITY permite elegir otra.
 # Con firma ad-hoc (sin certificado) los permisos se pierden en cada compilación.
 #
-# Nunca cambia el bundle con Midulive abierta: macOS comprueba la firma de una app
+# Nunca cambia el bundle con PadelGuarani abierta: macOS comprueba la firma de una app
 # abierta contra lo que hay en disco y, si ya no coinciden, le deniega esos permisos
 # sin preguntar hasta que se reabre. Si está abierta, la versión nueva queda en
-# dist/pending/ y un proceso aparte la instala en cuanto cierras Midulive.
+# dist/pending/ y un proceso aparte la instala en cuanto cierras PadelGuarani.
 #
 #   ./scripts/bundle.sh              compila, firma e instala
-#   ./scripts/bundle.sh --no-install sólo genera dist/Midulive.app
-#   ./scripts/bundle.sh --pending    instala ya lo pendiente, si Midulive está cerrada
+#   ./scripts/bundle.sh --no-install sólo genera dist/PadelGuaraniLive.app
+#   ./scripts/bundle.sh --pending    instala ya lo pendiente, si PadelGuarani está cerrada
 set -eu
 cd "$(dirname "$0")/.."
 SELF="$PWD/scripts/bundle.sh"
 
-APP=dist/Midulive.app
-DEST=/Applications/Midulive.app
+APP=dist/PadelGuaraniLive.app
+DEST=/Applications/PadelGuaraniLive.app
+LEGACY_DEST=/Applications/Midulive.app
 PENDING_DIR=dist/pending
-PENDING=$PENDING_DIR/Midulive.app
+PENDING=$PENDING_DIR/PadelGuaraniLive.app
 WAITER_PID=$PENDING_DIR/waiter.pid
 INSTALLED=0 OPEN=10 NOTHING=11 # resultados de install_pending
 
 # ¿Hay algo en marcha desde el bundle? Con ps y no con pgrep, que se salta a sus ancestros.
-is_open() { ps -axo command= | grep -E "^$DEST/Contents/MacOS/" >/dev/null; }
+is_open() {
+	ps -axo command= | grep -E "^($DEST|$LEGACY_DEST)/Contents/MacOS/" >/dev/null
+}
 
 notify() {
-	osascript -e "display notification \"$1\" with title \"Midulive\"" >/dev/null 2>&1 || true
+	osascript -e "display notification \"$1\" with title \"PadelGuarani\"" >/dev/null 2>&1 || true
 }
 
 # Todo lo que toca /Applications o dist/pending va bajo un candado: una instalación a mano y
@@ -42,14 +45,19 @@ install_pending() {
 	is_open && return $OPEN
 	# Errores comprobados a mano: llamada con `||`, `set -e` no actúa aquí dentro.
 	# Se sustituye el bundle entero, sin borrarlo antes de tener el nuevo en su sitio.
-	rm -rf "$DEST.new" "$DEST.old"
+	rm -rf "$DEST.new" "$DEST.old" "$LEGACY_DEST.old"
 	mv "$PENDING" "$DEST.new" || return 1
 	if [ -d "$DEST" ]; then mv "$DEST" "$DEST.old" || return 1; fi
-	if ! mv "$DEST.new" "$DEST"; then
+	if [ -d "$LEGACY_DEST" ] && ! mv "$LEGACY_DEST" "$LEGACY_DEST.old"; then
 		[ -d "$DEST.old" ] && mv "$DEST.old" "$DEST"
 		return 1
 	fi
-	rm -rf "$DEST.old"
+	if ! mv "$DEST.new" "$DEST"; then
+		[ -d "$DEST.old" ] && mv "$DEST.old" "$DEST"
+		[ -d "$LEGACY_DEST.old" ] && mv "$LEGACY_DEST.old" "$LEGACY_DEST"
+		return 1
+	fi
+	rm -rf "$DEST.old" "$LEGACY_DEST.old"
 	# Refresca el icono y el registro de la app en Finder, Dock y Launchpad.
 	touch "$DEST"
 	/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST"
@@ -63,7 +71,7 @@ stage_and_install() {
 	status=0
 	install_pending || status=$?
 	[ $status = $OPEN ] || return $status
-	echo "Midulive está abierta: la instalo en cuanto la cierres."
+	echo "PadelGuarani está abierta: la instalo en cuanto la cierres."
 	start_waiter
 }
 
@@ -84,8 +92,8 @@ wait_and_install() {
 			locked install_pending || status=$?
 			case $status in
 			"$INSTALLED")
-				echo "[$(date '+%F %T')] instalada al cerrar Midulive"
-				notify "Nueva versión instalada: ya puedes abrir Midulive."
+				echo "[$(date '+%F %T')] instalada al cerrar PadelGuarani"
+				notify "Nueva versión instalada: ya puedes abrir PadelGuarani."
 				return 0 ;;
 			"$OPEN") ;;             # se reabrió justo ahora: a seguir esperando
 			"$NOTHING") return 0 ;; # ya la instaló otro
@@ -104,7 +112,7 @@ case "${1:-}" in
 	locked install_pending || status=$?
 	case $status in
 	"$INSTALLED" | "$NOTHING") exit 0 ;;
-	"$OPEN") echo "Midulive sigue abierta: no la instalo." >&2; exit 1 ;;
+	"$OPEN") echo "PadelGuarani sigue abierta: no la instalo." >&2; exit 1 ;;
 	*) exit $status ;;
 	esac ;;
 esac
@@ -118,7 +126,7 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/midulive "$APP/Contents/MacOS/midulive"
+cp target/release/midulive "$APP/Contents/MacOS/PadelGuaraniLive"
 cp resources/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 [ -f resources/AppIcon.icns ] && cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"

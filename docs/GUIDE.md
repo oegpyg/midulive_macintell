@@ -83,8 +83,8 @@ Turn it on in **Settings → Video** (1080×1920, 720×1280 or 4:5). It has its 
 With Midulive closed:
 
 ```sh
-/Applications/Midulive.app/Contents/MacOS/midulive --import-obs --dry-run   # preview
-/Applications/Midulive.app/Contents/MacOS/midulive --import-obs             # import
+/Applications/PadelGuaraniLive.app/Contents/MacOS/PadelGuaraniLive --import-obs --dry-run   # preview
+/Applications/PadelGuaraniLive.app/Contents/MacOS/PadelGuaraniLive --import-obs             # import
 ```
 
 Imports the active OBS profile and scene collection: canvas, encoder, bitrates, recording folder, stream service, Aitum Multistream outputs, microphone and the main canvas's scenes and sources. Your previous settings are backed up first, and a report lists anything without an equivalent. `--obs-dir <folder>` reads another OBS installation.

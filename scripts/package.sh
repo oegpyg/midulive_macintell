@@ -16,7 +16,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-APP=dist/Midulive.app
+APP=dist/PadelGuaraniLive.app
 ZIP="dist/Midulive-$VERSION-macos-arm64.zip"
 NOTES=dist/release-notes.md
 

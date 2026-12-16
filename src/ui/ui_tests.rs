@@ -1220,7 +1220,7 @@ fn update_button_follows_the_updater(cx: &mut TestAppContext) {
     assert!(shown(cx), "con versión nueva");
     for phase in [
         Phase::Downloading(0.42),
-        Phase::Ready(std::path::PathBuf::from("/tmp/Midulive.app")),
+        Phase::Ready(std::path::PathBuf::from("/tmp/PadelGuaraniLive.app")),
         Phase::Installing,
         Phase::Failed("sin red".into()),
     ] {
