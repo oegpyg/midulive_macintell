@@ -1,21 +1,22 @@
 //! Ventana de ajustes: destinos de emisión, codificador, vídeo, audio y grabación.
 
-use super::main_view::{MainView, on};
 use super::lucide;
+use super::main_view::{MainView, on};
 use super::{AppIcon, palette};
-use crate::i18n::tr;
 use crate::config::{
-    AUDIO_BITRATES, Canvas, Config, Destination, EncoderKind, FRAME_RATES, H264Profile, MouseAction, Platform, RESOLUTIONS,
-    RateControl,
-    RecordCodec, RecordQuality, VERTICAL_RESOLUTIONS, YouTubeClient,
+    AUDIO_BITRATES, Canvas, Config, Destination, EncoderKind, FRAME_RATES, H264Profile,
+    MouseAction, Platform, RESOLUTIONS, RateControl, RecordCodec, RecordQuality,
+    VERTICAL_RESOLUTIONS, YouTubeClient,
 };
 use crate::engine::devices::{self, DeviceInfo};
+use crate::i18n::tr;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -52,11 +53,22 @@ pub fn open_tab(m: &mut MainView, tab: usize, window: &mut Window, cx: &mut Cont
 }
 
 /// Abre Ajustes → Emisión con el destino `id` desplegado (para ponerle la clave).
-pub fn open_destination(m: &mut MainView, id: u64, window: &mut Window, cx: &mut Context<MainView>) {
+pub fn open_destination(
+    m: &mut MainView,
+    id: u64,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
     open_with(m, 0, Some(id), window, cx);
 }
 
-fn open_with(m: &mut MainView, tab: usize, expanded: Option<u64>, window: &mut Window, cx: &mut Context<MainView>) {
+fn open_with(
+    m: &mut MainView,
+    tab: usize,
+    expanded: Option<u64>,
+    window: &mut Window,
+    cx: &mut Context<MainView>,
+) {
     if window.has_active_dialog(cx) {
         return;
     }
@@ -73,15 +85,30 @@ fn open_with(m: &mut MainView, tab: usize, expanded: Option<u64>, window: &mut W
     });
     // La capa del diálogo se reconstruye con cada frame de la ventana (el preview
     // pinta 30-60 por segundo): barra lateral y cuerpo van cacheados y sólo se rehacen al cambiar.
-    let nav = cx.new(|cx| SettingsNav { _sub: cx.observe(&view, |_, _, cx| cx.notify()), view: view.clone() });
+    let nav = cx.new(|cx| SettingsNav {
+        _sub: cx.observe(&view, |_, _, cx| cx.notify()),
+        view: view.clone(),
+    });
     window.open_dialog(cx, move |dialog, window, _| {
         // Alto fijo (lo que no cabe se desplaza): al cambiar de sección el diálogo no salta.
-        let height = (window.viewport_size().height - px(80.)).min(px(DIALOG_HEIGHT)).max(px(360.));
+        let height = (window.viewport_size().height - px(80.))
+            .min(px(DIALOG_HEIGHT))
+            .max(px(360.));
         dialog.w(px(DIALOG_WIDTH)).p_0().child(
             h_flex()
                 .h(height)
-                .child(AnyView::from(nav.clone()).cached(StyleRefinement::default().flex_none().w(px(NAV_WIDTH)).h_full()))
-                .child(AnyView::from(view.clone()).cached(StyleRefinement::default().flex_1().min_w_0().h_full())),
+                .child(
+                    AnyView::from(nav.clone()).cached(
+                        StyleRefinement::default()
+                            .flex_none()
+                            .w(px(NAV_WIDTH))
+                            .h_full(),
+                    ),
+                )
+                .child(
+                    AnyView::from(view.clone())
+                        .cached(StyleRefinement::default().flex_1().min_w_0().h_full()),
+                ),
         )
     });
 }
@@ -107,12 +134,27 @@ fn tabs() -> [&'static str; SECTIONS] {
 /// Lo que se ajusta en cada sección, bajo su título.
 fn section_lead(ix: usize) -> &'static str {
     match ix {
-        0 => tr("Adónde va el directo y con qué clave.", "Where your stream goes, and with which key."),
-        1 => tr("Cómo se codifican el vídeo y el audio de la emisión.", "How the stream's video and audio are encoded."),
-        2 => tr("Resolución, fotogramas y lienzo vertical.", "Resolution, frame rate and the vertical canvas."),
+        0 => tr(
+            "Adónde va el directo y con qué clave.",
+            "Where your stream goes, and with which key.",
+        ),
+        1 => tr(
+            "Cómo se codifican el vídeo y el audio de la emisión.",
+            "How the stream's video and audio are encoded.",
+        ),
+        2 => tr(
+            "Resolución, fotogramas y lienzo vertical.",
+            "Resolution, frame rate and the vertical canvas.",
+        ),
         3 => tr("Micrófono y sonido del Mac.", "Microphone and Mac sound."),
-        4 => tr("Dónde y con qué calidad se guardan las grabaciones.", "Where recordings go, and at what quality."),
-        _ => tr("Idioma, notificaciones y botones del ratón.", "Language, notifications and mouse buttons."),
+        4 => tr(
+            "Dónde y con qué calidad se guardan las grabaciones.",
+            "Where recordings go, and at what quality.",
+        ),
+        _ => tr(
+            "Idioma, notificaciones y botones del ratón.",
+            "Language, notifications and mouse buttons.",
+        ),
     }
 }
 
@@ -137,7 +179,14 @@ impl Render for SettingsNav {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = self.view.read(cx);
         let selected = view.tab;
-        let active = view.main.read(cx).config.destinations.iter().filter(|d| d.enabled).count();
+        let active = view
+            .main
+            .read(cx)
+            .config
+            .destinations
+            .iter()
+            .filter(|d| d.enabled)
+            .count();
         let theme = cx.theme();
         // El diálogo tiene las esquinas redondeadas y un borde de 1 px: el fondo las sigue.
         let radius = theme.radius_lg - px(1.);
@@ -152,7 +201,14 @@ impl Render for SettingsNav {
             .border_color(theme.border)
             .rounded_tl(radius)
             .rounded_bl(radius)
-            .child(div().px_2().pb_4().text_lg().font_semibold().child(tr("Ajustes", "Settings")))
+            .child(
+                div()
+                    .px_2()
+                    .pb_4()
+                    .text_lg()
+                    .font_semibold()
+                    .child(tr("Ajustes", "Settings")),
+            )
             .children((0..SECTIONS).map(|ix| {
                 let on = ix == selected;
                 let view = self.view.clone();
@@ -167,12 +223,19 @@ impl Render for SettingsNav {
                     .cursor_pointer()
                     .map(|el| {
                         if on {
-                            el.bg(palette::row_selected()).text_color(theme.foreground).font_medium()
+                            el.bg(palette::row_selected())
+                                .text_color(theme.foreground)
+                                .font_medium()
                         } else {
-                            el.text_color(theme.muted_foreground).hover(|s| s.bg(palette::row_hover()).text_color(theme.foreground))
+                            el.text_color(theme.muted_foreground)
+                                .hover(|s| s.bg(palette::row_hover()).text_color(theme.foreground))
                         }
                     })
-                    .child(section_icon(ix).size(px(16.)).text_color(if on { palette::accent() } else { theme.muted_foreground }))
+                    .child(section_icon(ix).size(px(16.)).text_color(if on {
+                        palette::accent()
+                    } else {
+                        theme.muted_foreground
+                    }))
                     .child(div().flex_1().child(tabs()[ix]))
                     // Destinos activos: se ve de un vistazo adónde saldría el directo.
                     .when(ix == 0 && active > 0, |el| {
@@ -190,7 +253,13 @@ impl Render for SettingsNav {
                     .on_click(move |_, _, cx| view.update(cx, |this, cx| this.set_tab(ix, cx)))
             }))
             .child(div().flex_1())
-            .child(div().px_2().text_xs().text_color(theme.muted_foreground).child(concat!("Midulive ", env!("CARGO_PKG_VERSION"))))
+            .child(
+                div()
+                    .px_2()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(concat!("Midulive ", env!("CARGO_PKG_VERSION"))),
+            )
     }
 }
 
@@ -227,10 +296,19 @@ impl SettingsView {
         // Bitrate de vídeo del lienzo principal y del vertical.
         let set_main: fn(&mut Config, u32) = |c, kbps| c.output.video_bitrate_kbps = kbps;
         let set_vertical: fn(&mut Config, u32) = |c, kbps| c.vertical.bitrate_kbps = kbps;
-        let [bitrate, vertical_bitrate] =
-            [(config.output.video_bitrate_kbps, set_main), (config.vertical.bitrate_kbps, set_vertical)].map(|(kbps, set)| {
-                let state = cx.new(|cx| InputState::new(window, cx).default_value(kbps.to_string()).placeholder("6000"));
-                subs.push(cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
+        let [bitrate, vertical_bitrate] = [
+            (config.output.video_bitrate_kbps, set_main),
+            (config.vertical.bitrate_kbps, set_vertical),
+        ]
+        .map(|(kbps, set)| {
+            let state = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(kbps.to_string())
+                    .placeholder("6000")
+            });
+            subs.push(cx.subscribe(
+                &state,
+                move |this: &mut Self, state, ev: &InputEvent, cx| {
                     if !matches!(ev, InputEvent::Change) {
                         return;
                     }
@@ -242,21 +320,26 @@ impl SettingsView {
                             m.settings_changed(cx);
                         });
                     }
-                }));
-                state
-            });
-        let record_dir = cx.new(|cx| InputState::new(window, cx).default_value(config.output.record_dir.clone()));
-        subs.push(cx.subscribe(&record_dir, |this: &mut Self, state, ev: &InputEvent, cx| {
-            if matches!(ev, InputEvent::Change) {
-                let dir = state.read(cx).value().trim().to_string();
-                if !dir.is_empty() {
-                    this.main.update(cx, |m, cx| {
-                        m.config.output.record_dir = dir;
-                        m.settings_changed(cx);
-                    });
+                },
+            ));
+            state
+        });
+        let record_dir = cx
+            .new(|cx| InputState::new(window, cx).default_value(config.output.record_dir.clone()));
+        subs.push(cx.subscribe(
+            &record_dir,
+            |this: &mut Self, state, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    let dir = state.read(cx).value().trim().to_string();
+                    if !dir.is_empty() {
+                        this.main.update(cx, |m, cx| {
+                            m.config.output.record_dir = dir;
+                            m.settings_changed(cx);
+                        });
+                    }
                 }
-            }
-        }));
+            },
+        ));
         let saved = &config.youtube_client;
         let set_id: fn(&mut YouTubeClient, String) = |c, v| c.id = v;
         let set_secret: fn(&mut YouTubeClient, String) = |c, v| c.secret = v;
@@ -266,17 +349,24 @@ impl SettingsView {
             (&saved.secret, secret_placeholder, true, set_secret),
         ]
         .map(|(value, placeholder, masked, set)| {
-            let state =
-                cx.new(|cx| InputState::new(window, cx).default_value(value.clone()).placeholder(placeholder).masked(masked));
-            subs.push(cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    let value = state.read(cx).value().trim().to_string();
-                    this.main.update(cx, |m, cx| {
-                        set(&mut m.config.youtube_client, value);
-                        m.settings_changed(cx);
-                    });
-                }
-            }));
+            let state = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(value.clone())
+                    .placeholder(placeholder)
+                    .masked(masked)
+            });
+            subs.push(cx.subscribe(
+                &state,
+                move |this: &mut Self, state, ev: &InputEvent, cx| {
+                    if matches!(ev, InputEvent::Change) {
+                        let value = state.read(cx).value().trim().to_string();
+                        this.main.update(cx, |m, cx| {
+                            set(&mut m.config.youtube_client, value);
+                            m.settings_changed(cx);
+                        });
+                    }
+                },
+            ));
             state
         });
         let mut this = Self {
@@ -305,31 +395,60 @@ impl SettingsView {
                          set: fn(&mut Destination, String),
                          cx: &mut Context<Self>| {
             let state = cx.new(|cx| {
-                InputState::new(window, cx).default_value(value.to_string()).placeholder(placeholder).masked(masked)
+                InputState::new(window, cx)
+                    .default_value(value.to_string())
+                    .placeholder(placeholder)
+                    .masked(masked)
             });
-            self._subs.push(cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
-                if !matches!(ev, InputEvent::Change) {
-                    return;
-                }
-                let value = state.read(cx).value().trim().to_string();
-                this.main.update(cx, |m, cx| {
-                    if let Some(dest) = m.config.destinations.iter_mut().find(|d| d.id == id) {
-                        set(dest, value);
-                        // Un destino sin clave o servidor no puede quedar activo.
-                        if !dest.is_configured() {
-                            dest.enabled = false;
-                        }
-                        m.settings_changed(cx);
+            self._subs.push(cx.subscribe(
+                &state,
+                move |this: &mut Self, state, ev: &InputEvent, cx| {
+                    if !matches!(ev, InputEvent::Change) {
+                        return;
                     }
-                });
-            }));
+                    let value = state.read(cx).value().trim().to_string();
+                    this.main.update(cx, |m, cx| {
+                        if let Some(dest) = m.config.destinations.iter_mut().find(|d| d.id == id) {
+                            set(dest, value);
+                            // Un destino sin clave o servidor no puede quedar activo.
+                            if !dest.is_configured() {
+                                dest.enabled = false;
+                            }
+                            m.settings_changed(cx);
+                        }
+                    });
+                },
+            ));
             state
         };
         let [name_placeholder, server_placeholder, key_placeholder] = dest_placeholders();
-        let name = field(&dest.name, name_placeholder, false, |d, v| d.name = if v.is_empty() { d.platform.label().into() } else { v }, cx);
-        let server = field(&dest.server, server_placeholder, false, |d, v| d.server = v, cx);
+        let name = field(
+            &dest.name,
+            name_placeholder,
+            false,
+            |d, v| {
+                d.name = if v.is_empty() {
+                    d.platform.label().into()
+                } else {
+                    v
+                }
+            },
+            cx,
+        );
+        let server = field(
+            &dest.server,
+            server_placeholder,
+            false,
+            |d, v| d.server = v,
+            cx,
+        );
         let key = field(&dest.key, key_placeholder, true, |d, v| d.key = v, cx);
-        self.dests.push(DestInputs { id, name, server, key });
+        self.dests.push(DestInputs {
+            id,
+            name,
+            server,
+            key,
+        });
     }
 
     /// Pone en el idioma actual los textos de ejemplo de los campos.
@@ -343,17 +462,29 @@ impl SettingsView {
             input.update(cx, |s, cx| s.set_placeholder(text, window, cx));
         };
         for dest in &self.dests {
-            for (input, text) in [&dest.name, &dest.server, &dest.key].into_iter().zip(dest_placeholders()) {
+            for (input, text) in [&dest.name, &dest.server, &dest.key]
+                .into_iter()
+                .zip(dest_placeholders())
+            {
                 set(input, text);
             }
         }
-        for (input, text) in self.youtube_client.iter().zip(youtube_client_placeholders()) {
+        for (input, text) in self
+            .youtube_client
+            .iter()
+            .zip(youtube_client_placeholders())
+        {
             set(input, text);
         }
     }
 
     /// Crea los campos de destinos nuevos y actualiza las claves o servidores cambiados desde fuera.
-    fn sync_dest_inputs(&mut self, main: &Entity<MainView>, window: &mut Window, cx: &mut Context<Self>) {
+    fn sync_dest_inputs(
+        &mut self,
+        main: &Entity<MainView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Se llama con cada cambio de la app: sólo se copia lo que hay que tocar.
         let (mut missing, mut updates) = (Vec::new(), Vec::new());
         for dest in &main.read(cx).config.destinations {
@@ -386,7 +517,11 @@ impl SettingsView {
 
     /// Despliega el destino `id` o, si ya lo estaba, lo pliega.
     fn toggle_dest(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.expanded = if self.expanded == Some(id) { None } else { Some(id) };
+        self.expanded = if self.expanded == Some(id) {
+            None
+        } else {
+            Some(id)
+        };
         cx.notify();
     }
 
@@ -422,12 +557,19 @@ impl SettingsView {
 
 /// Textos de ejemplo de los campos de un destino: nombre, servidor y clave.
 fn dest_placeholders() -> [&'static str; 3] {
-    [tr("Nombre", "Name"), tr("rtmps://servidor/app", "rtmps://server/app"), tr("Clave de emisión", "Stream key")]
+    [
+        tr("Nombre", "Name"),
+        tr("rtmps://servidor/app", "rtmps://server/app"),
+        tr("Clave de emisión", "Stream key"),
+    ]
 }
 
 /// Textos de ejemplo del cliente OAuth de YouTube: Client ID y secreto.
 fn youtube_client_placeholders() -> [&'static str; 2] {
-    ["Client ID (….apps.googleusercontent.com)", tr("Secreto del cliente", "Client secret")]
+    [
+        "Client ID (….apps.googleusercontent.com)",
+        tr("Secreto del cliente", "Client secret"),
+    ]
 }
 
 /// Opciones del selector de micrófono: el predeterminado del sistema (con el
@@ -439,7 +581,11 @@ pub fn mic_choices(
     current: &Option<String>,
 ) -> Vec<(String, Option<String>)> {
     let default = match default {
-        Some(d) => trf!("Predeterminado del sistema ({})", "System default ({})", d.name),
+        Some(d) => trf!(
+            "Predeterminado del sistema ({})",
+            "System default ({})",
+            d.name
+        ),
         None => tr("Predeterminado del sistema", "System default").into(),
     };
     let mut out = vec![(default, None)];
@@ -449,7 +595,10 @@ pub fn mic_choices(
             .as_deref()
             .and_then(devices::name_from_unique_id)
             .unwrap_or_else(|| tr("Micrófono", "Microphone").into());
-        out.push((trf!("{name} (no conectado)", "{name} (not connected)"), current.clone()));
+        out.push((
+            trf!("{name} (no conectado)", "{name} (not connected)"),
+            current.clone(),
+        ));
     }
     out
 }
@@ -463,7 +612,10 @@ fn choice<T: Clone + PartialEq + 'static>(
     disabled: bool,
     apply: fn(&mut MainView, T, &mut Context<MainView>),
 ) -> AnyElement {
-    let options = options.into_iter().map(|(label, value)| (label.into(), value)).collect();
+    let options = options
+        .into_iter()
+        .map(|(label, value)| (label.into(), value))
+        .collect();
     let weak = main.downgrade();
     super::dropdown(id, options, current, disabled, move |value, _, cx| {
         weak.update(cx, |m, cx| apply(m, value, cx)).ok();
@@ -472,39 +624,74 @@ fn choice<T: Clone + PartialEq + 'static>(
 
 /// Título de un grupo de ajustes, en mayúsculas sobre su tarjeta.
 fn group_title(title: &'static str, cx: &App) -> Div {
-    div().px_1().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title.to_uppercase())
+    div()
+        .px_1()
+        .text_xs()
+        .font_semibold()
+        .text_color(cx.theme().muted_foreground)
+        .child(title.to_uppercase())
 }
 
 /// Tarjeta con una fila por ajuste, separadas por una línea.
 fn card(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     let theme = cx.theme();
-    v_flex().rounded(theme.radius_lg).border_1().border_color(theme.border).bg(palette::panel()).children(
-        rows.into_iter()
-            .enumerate()
-            .map(|(i, row)| div().when(i > 0, |el| el.border_t_1().border_color(theme.border)).child(row)),
-    )
+    v_flex()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(palette::panel())
+        .children(rows.into_iter().enumerate().map(|(i, row)| {
+            div()
+                .when(i > 0, |el| el.border_t_1().border_color(theme.border))
+                .child(row)
+        }))
 }
 
 /// Grupo de ajustes: su título y la tarjeta con sus filas.
 fn group(title: &'static str, rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
-    v_flex().gap_2().child(group_title(title, cx)).child(card(rows, cx))
+    v_flex()
+        .gap_2()
+        .child(group_title(title, cx))
+        .child(card(rows, cx))
 }
 
 /// Fila de un ajuste: el nombre y su explicación a la izquierda, el control a la derecha.
-fn row(label: impl Into<SharedString>, hint: Option<&'static str>, control: impl IntoElement, cx: &App) -> AnyElement {
+fn row(
+    label: impl Into<SharedString>,
+    hint: Option<&'static str>,
+    control: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
     h_flex()
         .gap_6()
         .px_4()
         .py_3()
         .min_h(px(52.))
         .child(row_label(label, hint, cx).flex_1())
-        .child(h_flex().flex_none().max_w(px(340.)).justify_end().child(control))
+        .child(
+            h_flex()
+                .flex_none()
+                .max_w(px(340.))
+                .justify_end()
+                .child(control),
+        )
         .into_any_element()
 }
 
 /// Fila de un ajuste con un control ancho (una ruta, por ejemplo): va debajo del nombre.
-fn row_stacked(label: impl Into<SharedString>, hint: Option<&'static str>, control: impl IntoElement, cx: &App) -> AnyElement {
-    v_flex().gap_2p5().px_4().py_3().child(row_label(label, hint, cx)).child(control).into_any_element()
+fn row_stacked(
+    label: impl Into<SharedString>,
+    hint: Option<&'static str>,
+    control: impl IntoElement,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .gap_2p5()
+        .px_4()
+        .py_3()
+        .child(row_label(label, hint, cx))
+        .child(control)
+        .into_any_element()
 }
 
 fn row_label(label: impl Into<SharedString>, hint: Option<&'static str>, cx: &App) -> Div {
@@ -512,20 +699,37 @@ fn row_label(label: impl Into<SharedString>, hint: Option<&'static str>, cx: &Ap
         .min_w_0()
         .gap_0p5()
         .child(div().text_sm().child(label.into()))
-        .when_some(hint, |el, hint| el.child(div().text_xs().text_color(cx.theme().muted_foreground).child(hint)))
+        .when_some(hint, |el, hint| {
+            el.child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(hint),
+            )
+        })
 }
 
 /// Campo con su nombre encima, dentro de un destino desplegado.
 fn labeled(label: &'static str, control: impl IntoElement, cx: &App) -> Div {
     v_flex()
         .gap_1p5()
-        .child(div().text_xs().font_medium().text_color(cx.theme().muted_foreground).child(label))
+        .child(
+            div()
+                .text_xs()
+                .font_medium()
+                .text_color(cx.theme().muted_foreground)
+                .child(label),
+        )
         .child(control)
 }
 
 /// Nota bajo un grupo.
 fn footnote(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().px_1().text_xs().text_color(cx.theme().muted_foreground).child(text.into())
+    div()
+        .px_1()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
 }
 
 /// Estado de un destino: listo, le falta la clave o está sin configurar.
@@ -533,7 +737,10 @@ fn dest_status(dest: &Destination, cx: &App) -> (&'static str, Hsla) {
     if dest.is_configured() {
         (tr("Listo", "Ready"), palette::ok())
     } else if dest.server.trim().is_empty() {
-        (tr("Sin configurar", "Not set up"), cx.theme().muted_foreground)
+        (
+            tr("Sin configurar", "Not set up"),
+            cx.theme().muted_foreground,
+        )
     } else {
         (tr("Falta la clave", "Missing key"), palette::warn())
     }
@@ -541,7 +748,15 @@ fn dest_status(dest: &Destination, cx: &App) -> (&'static str, Hsla) {
 
 /// Etiqueta pequeña de una opción activa en un destino (modo prueba, Enhanced Broadcasting).
 fn tag(text: &'static str, color: Hsla) -> Div {
-    div().px_1p5().py_0p5().rounded(px(4.)).bg(color.opacity(0.14)).text_xs().font_medium().text_color(color).child(text)
+    div()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(4.))
+        .bg(color.opacity(0.14))
+        .text_xs()
+        .font_medium()
+        .text_color(color)
+        .child(text)
 }
 
 /// Lienzo que recibe un destino, con su icono.
@@ -572,7 +787,11 @@ enum TwitchOption {
 }
 
 /// Cambia una opción de Twitch del destino `id`.
-fn set_twitch(main: &Entity<MainView>, id: u64, option: TwitchOption) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+fn set_twitch(
+    main: &Entity<MainView>,
+    id: u64,
+    option: TwitchOption,
+) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
     on(main, move |m: &mut MainView, on: &bool, _, cx| {
         if let Some(d) = m.config.destinations.iter_mut().find(|d| d.id == id) {
             match option {
@@ -587,32 +806,54 @@ fn set_twitch(main: &Entity<MainView>, id: u64, option: TwitchOption) -> impl Fn
 
 /// Opciones propias de Twitch: Enhanced Broadcasting (con Dual Format y su
 /// estado en directo) y el modo prueba.
-fn twitch_block(ix: usize, dest: &Destination, main: &Entity<MainView>, m: &MainView, cx: &App) -> Div {
+fn twitch_block(
+    ix: usize,
+    dest: &Destination,
+    main: &Entity<MainView>,
+    m: &MainView,
+    cx: &App,
+) -> Div {
     use crate::engine::enhanced::EnhancedState;
     let theme = cx.theme();
     let main = main.clone();
     let id = dest.id;
     let vertical_on = m.config.vertical.enabled;
-    let status = (dest.enhanced && m.stats.streaming).then(|| m.stats.enhanced.clone()).flatten().map(|state| match state {
-        EnhancedState::Preparing => {
-            (tr("Pidiendo las calidades a Twitch…", "Requesting qualities from Twitch…").to_string(), theme.muted_foreground)
-        }
-        EnhancedState::Active { summary, warning } => (
-            match warning {
-                Some(w) => trf!("En directo: {summary}. Aviso de Twitch: {w}", "Live: {summary}. Twitch warning: {w}"),
-                None => trf!("En directo: {summary}", "Live: {summary}"),
-            },
-            palette::ok(),
-        ),
-        EnhancedState::Fallback(reason) => (
-            trf!(
-                "No disponible ({reason}). Twitch recibe la emisión normal.",
-                "Unavailable ({reason}). Twitch gets the regular stream."
+    let status = (dest.enhanced && m.stats.streaming)
+        .then(|| m.stats.enhanced.clone())
+        .flatten()
+        .map(|state| match state {
+            EnhancedState::Preparing => (
+                tr(
+                    "Pidiendo las calidades a Twitch…",
+                    "Requesting qualities from Twitch…",
+                )
+                .to_string(),
+                theme.muted_foreground,
             ),
-            palette::warn(),
-        ),
-    });
-    let hint = |text: &'static str| div().text_xs().text_color(theme.muted_foreground).child(text);
+            EnhancedState::Active { summary, warning } => (
+                match warning {
+                    Some(w) => trf!(
+                        "En directo: {summary}. Aviso de Twitch: {w}",
+                        "Live: {summary}. Twitch warning: {w}"
+                    ),
+                    None => trf!("En directo: {summary}", "Live: {summary}"),
+                },
+                palette::ok(),
+            ),
+            EnhancedState::Fallback(reason) => (
+                trf!(
+                    "No disponible ({reason}). Twitch recibe la emisión normal.",
+                    "Unavailable ({reason}). Twitch gets the regular stream."
+                ),
+                palette::warn(),
+            ),
+        });
+    let hint = |text: &'static str| {
+        div()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .child(text)
+    };
     v_flex()
         .gap_1p5()
         .pt_1()
@@ -717,12 +958,20 @@ impl SettingsView {
         let m = main.read(cx);
         let auto_reconnect = m.config.output.auto_reconnect;
         let dests: Vec<Destination> = m.config.destinations.clone();
-        let first_youtube = m.config.primary_destination(Platform::YouTube).map(|d| d.id);
-        let has_youtube_vertical = dests.iter().any(|d| d.platform == Platform::YouTube && Some(d.id) != first_youtube);
+        let first_youtube = m
+            .config
+            .primary_destination(Platform::YouTube)
+            .map(|d| d.id);
+        let has_youtube_vertical = dests
+            .iter()
+            .any(|d| d.platform == Platform::YouTube && Some(d.id) != first_youtube);
         let active = dests.iter().filter(|d| d.enabled).count();
         let last = dests.len().saturating_sub(1);
-        let rows: Vec<AnyElement> =
-            dests.iter().enumerate().filter_map(|(ix, dest)| self.dest_row(ix, ix == 0, ix == last, dest, cx)).collect();
+        let rows: Vec<AnyElement> = dests
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, dest)| self.dest_row(ix, ix == 0, ix == last, dest, cx))
+            .collect();
         let add_custom = Button::new("add-custom")
             .outline()
             .small()
@@ -738,7 +987,9 @@ impl SettingsView {
                 "Un segundo directo en YouTube, con otra clave, que recibe el lienzo vertical",
                 "A second YouTube stream, with its own key, that gets the vertical canvas",
             ))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_vertical(Platform::YouTube, window, cx)));
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.add_vertical(Platform::YouTube, window, cx)
+            }));
         let cx: &App = cx;
         v_flex()
             .gap_6()
@@ -749,10 +1000,19 @@ impl SettingsView {
                         h_flex()
                             .child(group_title(tr("Destinos", "Destinations"), cx))
                             .child(div().flex_1())
-                            .child(footnote(trf!("{active} de {} activos", "{active} of {} on", dests.len()), cx)),
+                            .child(footnote(
+                                trf!("{active} de {} activos", "{active} of {} on", dests.len()),
+                                cx,
+                            )),
                     )
                     .child(card(rows, cx))
-                    .child(h_flex().gap_2().pt_1().child(add_custom).when(!has_youtube_vertical, |el| el.child(add_youtube_vertical))),
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .pt_1()
+                            .child(add_custom)
+                            .when(!has_youtube_vertical, |el| el.child(add_youtube_vertical)),
+                    ),
             )
             .child(
                 group(
@@ -763,10 +1023,12 @@ impl SettingsView {
                             "Si un destino se cae, se reintenta sin detener los demás.",
                             "If a destination drops, it retries without stopping the others.",
                         )),
-                        Switch::new("auto-reconnect").checked(auto_reconnect).on_change(on(&main, |m, on: &bool, _, cx| {
-                            m.config.output.auto_reconnect = *on;
-                            m.settings_changed(cx);
-                        })),
+                        Switch::new("auto-reconnect")
+                            .checked(auto_reconnect)
+                            .on_change(on(&main, |m, on: &bool, _, cx| {
+                                m.config.output.auto_reconnect = *on;
+                                m.settings_changed(cx);
+                            })),
                         cx,
                     )],
                     cx,
@@ -783,7 +1045,14 @@ impl SettingsView {
 
     /// Fila de un destino: logo, nombre, lienzo, estado e interruptor. Al pulsarla
     /// se despliegan su cuenta, su servidor, su clave y sus opciones.
-    fn dest_row(&self, ix: usize, first: bool, last: bool, dest: &Destination, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn dest_row(
+        &self,
+        ix: usize,
+        first: bool,
+        last: bool,
+        dest: &Destination,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let inputs = self.dests.iter().find(|d| d.id == dest.id)?;
         let id = dest.id;
         let expanded = self.expanded == Some(id);
@@ -791,7 +1060,8 @@ impl SettingsView {
         let toggle = cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_dest(id, cx));
         let switch_changed = cx.listener(move |this, on: &bool, window, cx| {
             if configured {
-                this.main.update(cx, |m, cx| m.set_destination_enabled(id, *on, window, cx));
+                this.main
+                    .update(cx, |m, cx| m.set_destination_enabled(id, *on, window, cx));
             } else {
                 // Sin clave no se puede activar: se despliega para ponérsela.
                 this.expanded = Some(id);
@@ -819,13 +1089,21 @@ impl SettingsView {
         let twitch = m.twitch.clone();
         let youtube = m.youtube.clone();
         let account = if linked {
-            twitch.read(cx).user.as_ref().map(|u| u.display_name.clone())
+            twitch
+                .read(cx)
+                .user
+                .as_ref()
+                .map(|u| u.display_name.clone())
         } else if linked_youtube {
             youtube.read(cx).channel.as_ref().map(|c| c.title.clone())
         } else {
             None
         };
-        let title = if named { dest.name.clone() } else { dest.platform.label().to_string() };
+        let title = if named {
+            dest.name.clone()
+        } else {
+            dest.platform.label().to_string()
+        };
         let (status, status_color) = dest_status(dest, cx);
         // Las esquinas de la tarjeta (radio menos su borde) recortan el fondo al pasar el ratón.
         let radius = theme.radius_lg - px(1.);
@@ -838,7 +1116,9 @@ impl SettingsView {
             .cursor_pointer()
             .hover(|s| s.bg(palette::row_hover()))
             .when(first, |el| el.rounded_tl(radius).rounded_tr(radius))
-            .when(last && !expanded, |el| el.rounded_bl(radius).rounded_br(radius))
+            .when(last && !expanded, |el| {
+                el.rounded_bl(radius).rounded_br(radius)
+            })
             .on_click(toggle)
             .child(super::platform_logo_sized(dest.platform, 20., muted))
             .child(
@@ -848,16 +1128,33 @@ impl SettingsView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().min_w_0().text_sm().font_medium().truncate().child(title))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(title),
+                            )
                             .child(canvas_chip(dest.canvas, cx)),
                     )
                     .when_some(account, |el, name| {
-                        el.child(div().text_xs().text_color(muted).truncate().child(trf!("Conectado como {name}", "Connected as {name}")))
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .truncate()
+                                .child(trf!("Conectado como {name}", "Connected as {name}")),
+                        )
                     }),
             )
             .child(div().flex_1())
-            .when(twitch_options && dest.bandwidth_test, |el| el.child(tag(tr("Modo prueba", "Test mode"), palette::warn())))
-            .when(twitch_options && dest.enhanced, |el| el.child(tag("Enhanced", palette::accent())))
+            .when(twitch_options && dest.bandwidth_test, |el| {
+                el.child(tag(tr("Modo prueba", "Test mode"), palette::warn()))
+            })
+            .when(twitch_options && dest.enhanced, |el| {
+                el.child(tag("Enhanced", palette::accent()))
+            })
             .child(
                 h_flex()
                     .flex_none()
@@ -870,9 +1167,22 @@ impl SettingsView {
                 div()
                     .debug_selector(move || format!("settings-dest-on-{ix}"))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(Switch::new(("settings-dest-on", ix)).small().checked(dest.enabled).on_change(switch_changed)),
+                    .child(
+                        Switch::new(("settings-dest-on", ix))
+                            .small()
+                            .checked(dest.enabled)
+                            .on_change(switch_changed),
+                    ),
             )
-            .child(lucide(if expanded { "chevron-down" } else { "chevron-right" }).size(px(16.)).text_color(muted));
+            .child(
+                lucide(if expanded {
+                    "chevron-down"
+                } else {
+                    "chevron-right"
+                })
+                .size(px(16.))
+                .text_color(muted),
+            );
         let details = expanded.then(|| {
             v_flex()
                 .gap_3()
@@ -946,7 +1256,13 @@ impl SettingsView {
                     )
                 })
         });
-        Some(v_flex().debug_selector(move || format!("settings-dest-block-{ix}")).child(header).children(details).into_any_element())
+        Some(
+            v_flex()
+                .debug_selector(move || format!("settings-dest-block-{ix}"))
+                .child(header)
+                .children(details)
+                .into_any_element(),
+        )
     }
 
     fn output_tab(&self, cx: &mut Context<Self>) -> Div {
@@ -1093,15 +1409,31 @@ impl SettingsView {
         let vertical = m.config.vertical.clone();
         let live = m.is_live();
         let cx: &App = cx;
-        let mut vertical_resolutions: Vec<(String, (u32, u32))> =
-            VERTICAL_RESOLUTIONS.iter().map(|(w, h, label)| (label.to_string(), (*w, *h))).collect();
-        if !vertical_resolutions.iter().any(|(_, r)| *r == (vertical.width, vertical.height)) {
-            vertical_resolutions.push((format!("{}×{}", vertical.width, vertical.height), (vertical.width, vertical.height)));
+        let mut vertical_resolutions: Vec<(String, (u32, u32))> = VERTICAL_RESOLUTIONS
+            .iter()
+            .map(|(w, h, label)| (label.to_string(), (*w, *h)))
+            .collect();
+        if !vertical_resolutions
+            .iter()
+            .any(|(_, r)| *r == (vertical.width, vertical.height))
+        {
+            vertical_resolutions.push((
+                format!("{}×{}", vertical.width, vertical.height),
+                (vertical.width, vertical.height),
+            ));
         }
-        let mut resolutions: Vec<(String, (u32, u32))> =
-            RESOLUTIONS.iter().map(|(w, h, label)| (label.to_string(), (*w, *h))).collect();
-        if !resolutions.iter().any(|(_, r)| *r == (video.width, video.height)) {
-            resolutions.push((format!("{}×{}", video.width, video.height), (video.width, video.height)));
+        let mut resolutions: Vec<(String, (u32, u32))> = RESOLUTIONS
+            .iter()
+            .map(|(w, h, label)| (label.to_string(), (*w, *h)))
+            .collect();
+        if !resolutions
+            .iter()
+            .any(|(_, r)| *r == (video.width, video.height))
+        {
+            resolutions.push((
+                format!("{}×{}", video.width, video.height),
+                (video.width, video.height),
+            ));
         }
         let mut vertical_rows = vec![row(
             tr("Emitir también en vertical", "Also stream vertically"),
@@ -1112,18 +1444,27 @@ impl SettingsView {
             Switch::new("vertical-enabled")
                 .checked(vertical.enabled)
                 .disabled(live)
-                .on_change(on(main, |m, on: &bool, _, cx| m.set_vertical_enabled(*on, cx))),
+                .on_change(on(main, |m, on: &bool, _, cx| {
+                    m.set_vertical_enabled(*on, cx)
+                })),
             cx,
         )];
         if vertical.enabled {
             vertical_rows.push(row(
                 tr("Resolución", "Resolution"),
                 None,
-                choice("vertical-resolution", main, vertical_resolutions, (vertical.width, vertical.height), live, |m, (w, h), cx| {
-                    m.config.vertical.width = w;
-                    m.config.vertical.height = h;
-                    m.vertical_changed(cx);
-                }),
+                choice(
+                    "vertical-resolution",
+                    main,
+                    vertical_resolutions,
+                    (vertical.width, vertical.height),
+                    live,
+                    |m, (w, h), cx| {
+                        m.config.vertical.width = w;
+                        m.config.vertical.height = h;
+                        m.vertical_changed(cx);
+                    },
+                ),
                 cx,
             ));
             vertical_rows.push(row(
@@ -1274,12 +1615,17 @@ impl SettingsView {
         let codec = m.config.output.record_codec;
         let recording = m.stats.recording;
         let dir_state = self.record_dir.clone();
-        let browse = Button::new("browse-dir").outline().small().label(tr("Elegir…", "Choose…")).on_click(cx.listener(
-            move |_, _: &ClickEvent, window, cx| {
+        let browse = Button::new("browse-dir")
+            .outline()
+            .small()
+            .label(tr("Elegir…", "Choose…"))
+            .on_click(cx.listener(move |_, _: &ClickEvent, window, cx| {
                 let dir = super::pick_path(cx, true, tr("Elegir carpeta", "Choose folder"));
                 let dir_state = dir_state.clone();
                 cx.spawn_in(window, async move |this, cx| {
-                    let Some(dir) = dir.await.map(|p| p.to_string_lossy().to_string()) else { return };
+                    let Some(dir) = dir.await.map(|p| p.to_string_lossy().to_string()) else {
+                        return;
+                    };
                     this.update_in(cx, |this, window, cx| {
                         dir_state.update(cx, |s, cx| s.set_value(dir.clone(), window, cx));
                         this.main.update(cx, |m, cx| {
@@ -1290,11 +1636,15 @@ impl SettingsView {
                     .ok();
                 })
                 .detach();
-            },
-        ));
-        let reveal = Button::new("reveal-dir").ghost().small().icon(IconName::FolderOpen).tooltip(tr("Abrir en Finder", "Open in Finder")).on_click(
-            on(&main, |m, _: &ClickEvent, _, cx| cx.open_with_system(std::path::Path::new(&m.config.output.record_dir))),
-        );
+            }));
+        let reveal = Button::new("reveal-dir")
+            .ghost()
+            .small()
+            .icon(IconName::FolderOpen)
+            .tooltip(tr("Abrir en Finder", "Open in Finder"))
+            .on_click(on(&main, |m, _: &ClickEvent, _, cx| {
+                cx.open_with_system(std::path::Path::new(&m.config.output.record_dir))
+            }));
         let app: &App = cx;
         let codec_name = match codec {
             RecordCodec::Hevc => "HEVC",
@@ -1392,33 +1742,54 @@ impl SettingsView {
         let m = main.read(cx);
         let bindings = m.config.mouse_buttons.clone();
         let learning = m.mouse_learning;
-        let scenes: Vec<(u64, String)> = m.config.scenes.iter().map(|s| (s.id, s.name.clone())).collect();
+        let scenes: Vec<(u64, String)> = m
+            .config
+            .scenes
+            .iter()
+            .map(|s| (s.id, s.name.clone()))
+            .collect();
         let cx: &App = cx;
         let theme = cx.theme();
         let mut rows: Vec<AnyElement> = bindings
             .iter()
             .map(|binding| {
                 let button = binding.button;
-                let mut options: Vec<(String, (i64, MouseAction))> =
-                    mouse_actions(&scenes).into_iter().map(|(label, action)| (label, (button, action))).collect();
+                let mut options: Vec<(String, (i64, MouseAction))> = mouse_actions(&scenes)
+                    .into_iter()
+                    .map(|(label, action)| (label, (button, action)))
+                    .collect();
                 if !options.iter().any(|(_, (_, a))| *a == binding.action) {
-                    options.push((tr("Escena borrada (no hace nada)", "Deleted scene (does nothing)").into(), (button, binding.action)));
+                    options.push((
+                        tr(
+                            "Escena borrada (no hace nada)",
+                            "Deleted scene (does nothing)",
+                        )
+                        .into(),
+                        (button, binding.action),
+                    ));
                 }
                 row(
                     mouse_button_name(button),
                     None,
                     h_flex()
                         .gap_1()
-                        .child(choice(("mouse-action", button as usize), main, options, (button, binding.action), false, |m, (b, a), cx| {
-                            m.set_mouse_action(b, a, cx)
-                        }))
+                        .child(choice(
+                            ("mouse-action", button as usize),
+                            main,
+                            options,
+                            (button, binding.action),
+                            false,
+                            |m, (b, a), cx| m.set_mouse_action(b, a, cx),
+                        ))
                         .child(
                             Button::new(("mouse-remove", button as usize))
                                 .ghost()
                                 .small()
                                 .icon(IconName::Delete)
                                 .tooltip(tr("Quitar este botón", "Remove this button"))
-                                .on_click(on(main, move |m, _: &ClickEvent, _, cx| m.remove_mouse_button(button, cx))),
+                                .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
+                                    m.remove_mouse_button(button, cx)
+                                })),
                         ),
                     cx,
                 )
@@ -1430,19 +1801,18 @@ impl SettingsView {
                     .gap_3()
                     .px_4()
                     .py_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(theme.primary)
-                            .child(tr("Pulsa el botón del ratón que quieras asignar…", "Press the mouse button you want to assign…")),
-                    )
+                    .child(div().flex_1().text_sm().text_color(theme.primary).child(tr(
+                        "Pulsa el botón del ratón que quieras asignar…",
+                        "Press the mouse button you want to assign…",
+                    )))
                     .child(
                         Button::new("mouse-learn-cancel")
                             .outline()
                             .small()
                             .label(tr("Cancelar", "Cancel"))
-                            .on_click(on(main, |m, _: &ClickEvent, _, cx| m.learn_mouse_button(false, cx))),
+                            .on_click(on(main, |m, _: &ClickEvent, _, cx| {
+                                m.learn_mouse_button(false, cx)
+                            })),
                     )
                     .into_any_element(),
             );
@@ -1453,13 +1823,20 @@ impl SettingsView {
                     .py_3()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(tr("Todavía no hay botones asignados.", "No buttons assigned yet."))
+                    .child(tr(
+                        "Todavía no hay botones asignados.",
+                        "No buttons assigned yet.",
+                    ))
                     .into_any_element(),
             );
         }
-        let missing_permission = (learning || !bindings.is_empty()) && !::platform::input::has_permission();
+        let missing_permission =
+            (learning || !bindings.is_empty()) && !::platform::input::has_permission();
         let language = m.config.ui.language;
-        let languages = crate::i18n::Language::ALL.iter().map(|l| (l.label().to_string(), *l)).collect();
+        let languages = crate::i18n::Language::ALL
+            .iter()
+            .map(|l| (l.label().to_string(), *l))
+            .collect();
         let hide_notifications = m.config.hide_notifications;
         let check_updates = m.config.check_updates;
         v_flex()
@@ -1565,19 +1942,54 @@ fn mouse_button_name(button: i64) -> String {
 /// clic sin querer no debe cortar un directo.
 fn mouse_actions(scenes: &[(u64, String)]) -> Vec<(String, MouseAction)> {
     let mut out = vec![
-        (tr("Escena siguiente", "Next scene").to_string(), MouseAction::NextScene),
-        (tr("Escena anterior", "Previous scene").into(), MouseAction::PreviousScene),
-        (tr("Volver a la escena de antes", "Back to the last scene").into(), MouseAction::LastScene),
-    ];
-    out.extend(scenes.iter().map(|(id, name)| (trf!("Ir a «{name}»", "Go to “{name}”"), MouseAction::Scene(*id))));
-    out.extend([
-        (tr("Silenciar o activar el micrófono", "Mute or unmute the mic").into(), MouseAction::ToggleMic),
-        (tr("Silenciar o activar el audio del sistema", "Mute or unmute system audio").into(), MouseAction::ToggleSystemAudio),
         (
-            tr("Iniciar o pausar las cuentas atrás de la escena", "Start or pause the scene's countdowns").into(),
+            tr("Escena siguiente", "Next scene").to_string(),
+            MouseAction::NextScene,
+        ),
+        (
+            tr("Escena anterior", "Previous scene").into(),
+            MouseAction::PreviousScene,
+        ),
+        (
+            tr("Volver a la escena de antes", "Back to the last scene").into(),
+            MouseAction::LastScene,
+        ),
+    ];
+    out.extend(scenes.iter().map(|(id, name)| {
+        (
+            trf!("Ir a «{name}»", "Go to “{name}”"),
+            MouseAction::Scene(*id),
+        )
+    }));
+    out.extend([
+        (
+            tr("Silenciar o activar el micrófono", "Mute or unmute the mic").into(),
+            MouseAction::ToggleMic,
+        ),
+        (
+            tr(
+                "Silenciar o activar el audio del sistema",
+                "Mute or unmute system audio",
+            )
+            .into(),
+            MouseAction::ToggleSystemAudio,
+        ),
+        (
+            tr(
+                "Iniciar o pausar las cuentas atrás de la escena",
+                "Start or pause the scene's countdowns",
+            )
+            .into(),
             MouseAction::ToggleCountdowns,
         ),
-        (tr("Quitar el mensaje destacado del chat", "Clear the highlighted chat message").into(), MouseAction::ClearChatHighlight),
+        (
+            tr(
+                "Quitar el mensaje destacado del chat",
+                "Clear the highlighted chat message",
+            )
+            .into(),
+            MouseAction::ClearChatHighlight,
+        ),
     ]);
     out
 }
@@ -1622,7 +2034,12 @@ impl Render for SettingsView {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(div().text_xl().font_semibold().child(tabs()[tab]))
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(section_lead(tab))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(section_lead(tab)),
+                    ),
             )
             .child(
                 div().flex_1().min_h_0().child(

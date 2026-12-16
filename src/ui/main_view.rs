@@ -3,40 +3,43 @@
 //! El preview vive en su propia vista: sólo ella se repinta a 30/60 fps; el
 //! resto de la ventana queda cacheado y no consume CPU mientras no cambie.
 
+use super::chat::Chat;
 use super::clipboard::{self, Clip};
 use super::dialogs;
 use super::history::{self, History};
-use super::{lucide, palette};
-use super::settings;
-use super::chat::Chat;
 use super::live_panel::LivePanel;
 use super::meters::{self, Meters};
+use super::settings;
 use super::twitch::Twitch;
 use super::update::Updater;
 use super::youtube::YouTube;
-use super::{CopyItem, PasteItem, Redo, Undo};
 use super::{
-    AppIcon, DeleteSelected, NudgeDown, NudgeLeft, NudgeRight, NudgeUp, OpenSettings, ShowAbout, ToggleRecord,
-    ToggleStream, ToggleChatPanel, ChatZoomIn, ChatZoomOut, format_bytes, format_clock, steady,
+    AppIcon, ChatZoomIn, ChatZoomOut, DeleteSelected, NudgeDown, NudgeLeft, NudgeRight, NudgeUp,
+    OpenSettings, ShowAbout, ToggleChatPanel, ToggleRecord, ToggleStream, format_bytes,
+    format_clock, steady,
 };
+use super::{CopyItem, PasteItem, Redo, Undo};
 use super::{Scene1, Scene2, Scene3, Scene4, Scene5, Scene6, Scene7, Scene8, Scene9};
+use super::{lucide, palette};
 use crate::config::{
-    Canvas, Config, Countdown, CountdownState, CountdownStyle, Crop, Destination, MouseAction, MouseBinding, Platform,
-    Rect, Scene, Source,
-    FRAME_RATES, SourceKind, TRANSITION_DURATIONS, TransitionKind, now_ms,
+    Canvas, Config, Countdown, CountdownState, CountdownStyle, Crop, Destination, FRAME_RATES,
+    MouseAction, MouseBinding, Platform, Rect, Scene, Source, SourceKind, TRANSITION_DURATIONS,
+    TransitionKind, now_ms,
 };
 use crate::engine::compositor;
 use crate::engine::devices::{self, DeviceInfo, ShareableContent};
 use crate::engine::enhanced::EnhancedState;
 use crate::engine::{DestState, DestStats, Engine, FrameHealth, Stats};
 use crate::i18n::tr;
+use arrayvec::ArrayVec;
+use gpui_kit::base::{InteractiveElementExt as _, ResizeHandleRenderer, ResizeHandleState};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::resizable::{
-    ResizablePanel, ResizablePanelEvent, ResizableState, h_resizable, resizable_panel, resize_handle,
+    ResizablePanel, ResizablePanelEvent, ResizableState, h_resizable, resizable_panel,
+    resize_handle,
 };
-use gpui_kit::base::{InteractiveElementExt as _, ResizeHandleRenderer, ResizeHandleState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
@@ -47,7 +50,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use arrayvec::ArrayVec;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -56,7 +58,8 @@ use std::time::{Duration, Instant};
 /// `MIDULIVE_DEBUG_UI`: traza ticks y repintados del preview. Se lee una vez
 /// (consultar el entorno en cada frame toma un cerrojo global y reserva memoria).
 fn debug_ui() -> bool {
-    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("MIDULIVE_DEBUG_UI").is_some());
+    static ON: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("MIDULIVE_DEBUG_UI").is_some());
     *ON
 }
 
@@ -78,7 +81,13 @@ pub(super) const BOTTOM: u8 = 8;
 
 /// Recorte y caja resultantes de arrastrar los bordes `edges` de una fuente de
 /// tamaño original `native` un desplazamiento `delta` en píxeles de lienzo.
-pub(super) fn drag_crop(edges: u8, delta: (f32, f32), native: (f32, f32), rect: Rect, crop: Crop) -> (Rect, Crop) {
+pub(super) fn drag_crop(
+    edges: u8,
+    delta: (f32, f32),
+    native: (f32, f32),
+    rect: Rect,
+    crop: Crop,
+) -> (Rect, Crop) {
     // El recorte va en píxeles originales: se convierte con la escala de la fuente.
     let (_, scale) = crate::config::contain(rect, crop.visible(native));
     let (ux, uy) = (delta.0 / scale.max(1e-6), delta.1 / scale.max(1e-6));
@@ -211,7 +220,6 @@ pub struct Viewers {
     pub youtube: Option<u64>,
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EditTarget {
     Scenes,
@@ -220,31 +228,47 @@ enum EditTarget {
 
 impl MainView {
     fn new(config: Config, engine: Engine, cx: &mut Context<Self>) -> Self {
-        let mic_slider =
-            cx.new(|_| SliderState::new().min(0.).max(1.5).step(0.01).default_value(config.audio.mic_volume));
-        let system_slider =
-            cx.new(|_| SliderState::new().min(0.).max(1.5).step(0.01).default_value(config.audio.system_volume));
+        let mic_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(1.5)
+                .step(0.01)
+                .default_value(config.audio.mic_volume)
+        });
+        let system_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(1.5)
+                .step(0.01)
+                .default_value(config.audio.system_volume)
+        });
         let subs = vec![
-            cx.subscribe(&mic_slider, |this: &mut Self, _, ev: &SliderEvent, cx| match ev {
-                SliderEvent::Change(v) => {
-                    this.config.audio.mic_volume = v.start();
-                    this.audio_volume_dragging(cx);
-                }
-                SliderEvent::Release(v) => {
-                    this.config.audio.mic_volume = v.start();
-                    this.audio_changed(cx);
-                }
-            }),
-            cx.subscribe(&system_slider, |this: &mut Self, _, ev: &SliderEvent, cx| match ev {
-                SliderEvent::Change(v) => {
-                    this.config.audio.system_volume = v.start();
-                    this.audio_volume_dragging(cx);
-                }
-                SliderEvent::Release(v) => {
-                    this.config.audio.system_volume = v.start();
-                    this.audio_changed(cx);
-                }
-            }),
+            cx.subscribe(
+                &mic_slider,
+                |this: &mut Self, _, ev: &SliderEvent, cx| match ev {
+                    SliderEvent::Change(v) => {
+                        this.config.audio.mic_volume = v.start();
+                        this.audio_volume_dragging(cx);
+                    }
+                    SliderEvent::Release(v) => {
+                        this.config.audio.mic_volume = v.start();
+                        this.audio_changed(cx);
+                    }
+                },
+            ),
+            cx.subscribe(
+                &system_slider,
+                |this: &mut Self, _, ev: &SliderEvent, cx| match ev {
+                    SliderEvent::Change(v) => {
+                        this.config.audio.system_volume = v.start();
+                        this.audio_volume_dragging(cx);
+                    }
+                    SliderEvent::Release(v) => {
+                        this.config.audio.system_volume = v.start();
+                        this.audio_changed(cx);
+                    }
+                },
+            ),
         ];
 
         // Estadísticas, dispositivos de audio y guardado (1 Hz). Los vúmetros van aparte (`meters`).
@@ -326,14 +350,20 @@ impl MainView {
         // tardar mientras se conecta uno (Bluetooth, USB) y aquí congelaría la
         // ventana. Lo leído llega en el siguiente tick.
         let probed = self.device_probe.lock().take();
-        let (mics, default_mic) = probed.unwrap_or_else(|| (self.mics.clone(), self.default_mic.clone()));
+        let (mics, default_mic) =
+            probed.unwrap_or_else(|| (self.mics.clone(), self.default_mic.clone()));
         if !self.probing.swap(true, std::sync::atomic::Ordering::AcqRel) {
-            let (engine, slot, probing) = (self.engine.clone(), self.device_probe.clone(), self.probing.clone());
+            let (engine, slot, probing) = (
+                self.engine.clone(),
+                self.device_probe.clone(),
+                self.probing.clone(),
+            );
             cx.background_spawn(async move {
                 objc2::rc::autoreleasepool(|_| {
                     // Sigue al micro elegido cuando se enchufa y vuelve al predeterminado si se desenchufa.
                     engine.check_audio_devices();
-                    *slot.lock() = Some((devices::list_microphones(), devices::default_microphone()));
+                    *slot.lock() =
+                        Some((devices::list_microphones(), devices::default_microphone()));
                 });
                 probing.store(false, std::sync::atomic::Ordering::Release);
             })
@@ -344,7 +374,8 @@ impl MainView {
         // destinos: sólo se rehacen las vistas que los muestran (`live_signal`).
         // La barra de estado (CPU, memoria, fps) sigue a `ticker`. El resto de
         // la ventana sólo al empezar o terminar el directo o si cambia otra cosa.
-        let live = stats.streaming || stats.recording || self.stats.streaming || self.stats.recording;
+        let live =
+            stats.streaming || stats.recording || self.stats.streaming || self.stats.recording;
         let changed = stats.streaming != self.stats.streaming
             || stats.recording != self.stats.recording
             || stats.frames_failed != self.stats.frames_failed
@@ -355,7 +386,10 @@ impl MainView {
         self.mics = mics;
         self.default_mic = default_mic;
         self.running_countdowns = running;
-        if self.save_failed.swap(false, std::sync::atomic::Ordering::AcqRel) {
+        if self
+            .save_failed
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
             self.dirty = true;
         }
         if self.dirty && !self.saving.swap(true, std::sync::atomic::Ordering::AcqRel) {
@@ -401,7 +435,11 @@ impl MainView {
     /// Lienzo que se edita: uno de los que se ven en el preview.
     pub fn editing_canvas(&self) -> Canvas {
         let shown = self.shown_canvases();
-        if shown.contains(&self.editing) { self.editing } else { shown[0] }
+        if shown.contains(&self.editing) {
+            self.editing
+        } else {
+            shown[0]
+        }
     }
 
     /// Lienzos que se ven en el preview, en orden: el vertical sólo si está
@@ -411,7 +449,10 @@ impl MainView {
         if !self.config.vertical.enabled {
             return &[Canvas::Main];
         }
-        match (hidden.contains(&Canvas::Main), hidden.contains(&Canvas::Vertical)) {
+        match (
+            hidden.contains(&Canvas::Main),
+            hidden.contains(&Canvas::Vertical),
+        ) {
             (true, false) => &[Canvas::Vertical],
             (false, true) => &[Canvas::Main],
             _ => &Canvas::ALL,
@@ -420,7 +461,10 @@ impl MainView {
 
     /// Lienzos visibles con su tamaño, tal como los reparte el preview.
     fn shown_canvas_sizes(&self) -> ArrayVec<(Canvas, (u32, u32)), 2> {
-        self.shown_canvases().iter().map(|&c| (c, self.config.canvas_size(c))).collect()
+        self.shown_canvases()
+            .iter()
+            .map(|&c| (c, self.config.canvas_size(c)))
+            .collect()
     }
 
     /// Cambia el lienzo que se edita (sólo entre los que se ven).
@@ -458,7 +502,11 @@ impl MainView {
     /// fuentes que no la tengan y avisa al motor.
     pub fn vertical_changed(&mut self, cx: &mut Context<Self>) {
         let vertical = &self.config.vertical;
-        self.engine.set_vertical(vertical.enabled.then_some((vertical.width, vertical.height)));
+        self.engine.set_vertical(
+            vertical
+                .enabled
+                .then_some((vertical.width, vertical.height)),
+        );
         if vertical.enabled {
             self.config.ensure_vertical_layouts();
             self.engine.set_scene(self.config.active_scene());
@@ -489,8 +537,22 @@ impl MainView {
     /// Activa o desactiva un destino, también en pleno directo: se suma al
     /// momento y, para quitarlo, se pide confirmación. Un destino del lienzo
     /// vertical enciende ese lienzo.
-    pub fn set_destination_enabled(&mut self, id: u64, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dest) = self.config.destinations.iter().find(|d| d.id == id).cloned() else { return };
+    pub fn set_destination_enabled(
+        &mut self,
+        id: u64,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dest) = self
+            .config
+            .destinations
+            .iter()
+            .find(|d| d.id == id)
+            .cloned()
+        else {
+            return;
+        };
         let streaming = self.engine.is_streaming();
         if on {
             if !dest.is_configured() {
@@ -505,8 +567,11 @@ impl MainView {
             if streaming && let Err(error) = self.engine.add_destination(&dest, &self.config) {
                 self.set_dest_flag(id, false);
                 window.push_notification(
-                    Notification::error(format!("{error:#}"))
-                        .title(trf!("No se pudo emitir a {}", "Couldn't stream to {}", dest.name)),
+                    Notification::error(format!("{error:#}")).title(trf!(
+                        "No se pudo emitir a {}",
+                        "Couldn't stream to {}",
+                        dest.name
+                    )),
                     cx,
                 );
             }
@@ -514,7 +579,11 @@ impl MainView {
             self.settings_changed(cx);
             return;
         }
-        let sending: Vec<u64> = if streaming { self.engine.stats().dests.iter().map(|d| d.id).collect() } else { Vec::new() };
+        let sending: Vec<u64> = if streaming {
+            self.engine.stats().dests.iter().map(|d| d.id).collect()
+        } else {
+            Vec::new()
+        };
         if !sending.contains(&id) {
             self.set_dest_flag(id, false);
             self.settings_changed(cx);
@@ -524,18 +593,31 @@ impl MainView {
         let (title, detail, confirm) = if last {
             (
                 tr("¿Detener la transmisión?", "Stop streaming?").to_string(),
-                trf!("{} es el único destino en directo.", "{} is the only live destination.", dest.name),
+                trf!(
+                    "{} es el único destino en directo.",
+                    "{} is the only live destination.",
+                    dest.name
+                ),
                 tr("Detener", "Stop"),
             )
         } else {
             (
                 trf!("¿Dejar de emitir a {}?", "Stop streaming to {}?", dest.name),
-                tr("El resto de destinos sigue en directo.", "The other destinations stay live.").to_string(),
+                tr(
+                    "El resto de destinos sigue en directo.",
+                    "The other destinations stay live.",
+                )
+                .to_string(),
                 tr("Dejar de emitir", "Stop streaming"),
             )
         };
-        let answer =
-            window.prompt(PromptLevel::Warning, &title, Some(&detail), &[confirm, tr("Cancelar", "Cancel")], cx);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &title,
+            Some(&detail),
+            &[confirm, tr("Cancelar", "Cancel")],
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
             if answer.await != Ok(0) {
                 return;
@@ -561,7 +643,12 @@ impl MainView {
         }
     }
 
-    pub fn set_transition(&mut self, kind: Option<TransitionKind>, duration_ms: Option<u32>, cx: &mut Context<Self>) {
+    pub fn set_transition(
+        &mut self,
+        kind: Option<TransitionKind>,
+        duration_ms: Option<u32>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(kind) = kind {
             self.config.transition.kind = kind;
         }
@@ -608,20 +695,34 @@ impl MainView {
 
     /// Tras cambiar el aspecto del chat en `config.ui`.
     pub fn chat_look_changed(&mut self, cx: &mut Context<Self>) {
-        self.chat.update(cx, |c, cx| c.set_look(&self.config.ui, cx));
+        self.chat
+            .update(cx, |c, cx| c.set_look(&self.config.ui, cx));
         self.settings_changed(cx);
     }
 
     /// Muestra (o quita) un mensaje del chat en el directo. Si la escena activa
     /// no tiene fuente «Chat individual», se añade una abajo a la izquierda.
-    pub fn show_chat_highlight(&mut self, highlight: Option<crate::config::ChatHighlight>, cx: &mut Context<Self>) {
+    pub fn show_chat_highlight(
+        &mut self,
+        highlight: Option<crate::config::ChatHighlight>,
+        cx: &mut Context<Self>,
+    ) {
         self.engine.set_chat_highlight(highlight.clone());
-        let missing =
-            highlight.is_some() && !self.config.active_scene().sources.iter().any(|s| matches!(s.kind, SourceKind::Chat(_)));
+        let missing = highlight.is_some()
+            && !self
+                .config
+                .active_scene()
+                .sources
+                .iter()
+                .any(|s| matches!(s.kind, SourceKind::Chat(_)));
         self.chat_highlight = highlight;
         if missing {
             let selected = self.selected;
-            self.add_source(tr("Chat individual", "Chat message").into(), SourceKind::Chat(Default::default()), cx);
+            self.add_source(
+                tr("Chat individual", "Chat message").into(),
+                SourceKind::Chat(Default::default()),
+                cx,
+            );
             // Que aparezca no debe quitar la selección con la que se estaba trabajando.
             self.selected = selected;
         }
@@ -643,7 +744,8 @@ impl MainView {
     pub fn scene_changed(&mut self, cx: &mut Context<Self>) {
         self.note_scene_switch();
         self.countdowns_on_shown();
-        self.history.record(&self.config.scenes, self.config.active_scene, true);
+        self.history
+            .record(&self.config.scenes, self.config.active_scene, true);
         self.engine.set_scenes(&self.config.scenes);
         self.engine.set_scene(self.config.active_scene());
         self.refresh_chat_feed(cx);
@@ -660,7 +762,10 @@ impl MainView {
         if ids == self.displays_seen {
             return;
         }
-        let displays: Vec<(u32, String)> = ids.iter().map(|&id| (id, ::platform::cg::display_uuid(id))).collect();
+        let displays: Vec<(u32, String)> = ids
+            .iter()
+            .map(|&id| (id, ::platform::cg::display_uuid(id)))
+            .collect();
         self.displays_seen = ids;
         let mut changed = false;
         for source in self.config.scenes.iter_mut().flat_map(|s| &mut s.sources) {
@@ -689,7 +794,8 @@ impl MainView {
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         self.drag = None;
         // Lo que aún no se hubiera registrado (p. ej. un arrastre a medias) es el último paso.
-        self.history.record(&self.config.scenes, self.config.active_scene, false);
+        self.history
+            .record(&self.config.scenes, self.config.active_scene, false);
         if let Some(step) = self.history.undo() {
             self.restore(step, cx);
         }
@@ -697,7 +803,8 @@ impl MainView {
 
     pub fn redo(&mut self, cx: &mut Context<Self>) {
         self.drag = None;
-        self.history.record(&self.config.scenes, self.config.active_scene, false);
+        self.history
+            .record(&self.config.scenes, self.config.active_scene, false);
         if let Some(step) = self.history.redo() {
             self.restore(step, cx);
         }
@@ -728,18 +835,31 @@ impl MainView {
     }
 
     pub fn copy_scene(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(scene) = self.config.scenes.iter().find(|s| s.id == id) else { return };
+        let Some(scene) = self.config.scenes.iter().find(|s| s.id == id) else {
+            return;
+        };
         self.set_clip(Clip::Scene(scene.clone()), window, cx);
     }
 
     pub fn copy_source(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         // La fuente completa, con su posición en cada lienzo.
-        let Some(source) = self.config.active_scene().sources.iter().find(|s| s.id == id) else { return };
+        let Some(source) = self
+            .config
+            .active_scene()
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+        else {
+            return;
+        };
         self.set_clip(Clip::Source(source.clone()), window, cx);
     }
 
     fn set_clip(&mut self, clip: Clip, window: &mut Window, cx: &mut Context<Self>) {
-        window.push_notification(Notification::info(trf!("{} copiada", "{} copied", clip.label())), cx);
+        window.push_notification(
+            Notification::info(trf!("{} copiada", "{} copied", clip.label())),
+            cx,
+        );
         self.clipboard = Some(clip);
         cx.notify();
     }
@@ -755,9 +875,16 @@ impl MainView {
 
     fn paste_scene(&mut self, scene: &Scene, cx: &mut Context<Self>) {
         let copy = clipboard::scene_for(&self.config.scenes, scene);
-        let at = self.config.scenes.iter().position(|s| s.id == self.config.active_scene).map_or(0, |ix| ix + 1);
+        let at = self
+            .config
+            .scenes
+            .iter()
+            .position(|s| s.id == self.config.active_scene)
+            .map_or(0, |ix| ix + 1);
         self.config.active_scene = copy.id;
-        self.config.scenes.insert(at.min(self.config.scenes.len()), copy);
+        self.config
+            .scenes
+            .insert(at.min(self.config.scenes.len()), copy);
         self.selected = None;
         self.target = EditTarget::Scenes;
         self.scene_changed(cx);
@@ -862,7 +989,9 @@ impl MainView {
     /// Vuelve a la escena que estaba antes; otra vez, a la de ahora.
     pub(super) fn last_scene(&mut self, cx: &mut Context<Self>) {
         self.note_scene_switch();
-        let before = self.scene_before.filter(|id| self.config.scenes.iter().any(|s| s.id == *id));
+        let before = self
+            .scene_before
+            .filter(|id| self.config.scenes.iter().any(|s| s.id == *id));
         if let Some(id) = before {
             self.select_scene(id, cx);
         }
@@ -921,13 +1050,22 @@ impl MainView {
         if self.mouse_learning {
             self.mouse_learning = false;
             if !self.config.mouse_buttons.iter().any(|b| b.button == button) {
-                self.config.mouse_buttons.push(MouseBinding { button, action: MouseAction::NextScene });
+                self.config.mouse_buttons.push(MouseBinding {
+                    button,
+                    action: MouseAction::NextScene,
+                });
             }
             self.apply_mouse_buttons(cx);
             self.settings_changed(cx);
             return;
         }
-        if let Some(binding) = self.config.mouse_buttons.iter().find(|b| b.button == button).copied() {
+        if let Some(binding) = self
+            .config
+            .mouse_buttons
+            .iter()
+            .find(|b| b.button == button)
+            .copied()
+        {
             self.run_mouse_action(binding.action, cx);
         }
     }
@@ -963,7 +1101,12 @@ impl MainView {
     }
 
     pub fn set_mouse_action(&mut self, button: i64, action: MouseAction, cx: &mut Context<Self>) {
-        if let Some(binding) = self.config.mouse_buttons.iter_mut().find(|b| b.button == button) {
+        if let Some(binding) = self
+            .config
+            .mouse_buttons
+            .iter_mut()
+            .find(|b| b.button == button)
+        {
             binding.action = action;
             self.settings_changed(cx);
         }
@@ -987,7 +1130,10 @@ impl MainView {
             }));
             cx.spawn(async move |this, cx| {
                 while let Ok(button) = rx.recv().await {
-                    if this.update(cx, |this, cx| this.mouse_button_pressed(button, cx)).is_err() {
+                    if this
+                        .update(cx, |this, cx| this.mouse_button_pressed(button, cx))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -1064,12 +1210,21 @@ impl MainView {
     /// visibilidad de ese lienzo).
     pub fn source(&self, id: u64) -> Option<Source> {
         let canvas = self.editing_canvas();
-        self.config.active_scene().sources.iter().find(|s| s.id == id).map(|s| s.view(canvas))
+        self.config
+            .active_scene()
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.view(canvas))
     }
 
     /// La fuente tal como está guardada (posición del lienzo principal).
     pub fn source_mut(&mut self, id: u64) -> Option<&mut Source> {
-        self.config.active_scene_mut().sources.iter_mut().find(|s| s.id == id)
+        self.config
+            .active_scene_mut()
+            .sources
+            .iter_mut()
+            .find(|s| s.id == id)
     }
 
     /// Edita la fuente tal como está en el lienzo que se edita: los cambios de
@@ -1088,14 +1243,24 @@ impl MainView {
 
     /// Cambia la fuente guardada (`source_mut`). Sólo si `change` devuelve
     /// `true` cuenta como cambio de la escena (deshacer, motor, guardar).
-    pub fn change_source(&mut self, id: u64, cx: &mut Context<Self>, change: impl FnOnce(&mut Source) -> bool) {
+    pub fn change_source(
+        &mut self,
+        id: u64,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Source) -> bool,
+    ) {
         if self.source_mut(id).is_some_and(change) {
             self.scene_changed(cx);
         }
     }
 
     /// Como `change_source`, pero en el lienzo que se edita (`edit_source`).
-    pub fn change_source_view(&mut self, id: u64, cx: &mut Context<Self>, change: impl FnOnce(&mut Source) -> bool) {
+    pub fn change_source_view(
+        &mut self,
+        id: u64,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut Source) -> bool,
+    ) {
         if self.edit_source(id, change) == Some(true) {
             self.scene_changed(cx);
         }
@@ -1103,7 +1268,13 @@ impl MainView {
 
     /// Vuelve a abrir la captura de una fuente (p. ej. recargar una página web).
     pub fn reload_source(&mut self, id: u64) {
-        if let Some(source) = self.config.active_scene().sources.iter().find(|s| s.id == id) {
+        if let Some(source) = self
+            .config
+            .active_scene()
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+        {
             self.engine.restart_capture(&source.kind);
         }
     }
@@ -1119,7 +1290,10 @@ impl MainView {
 
     fn delete_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.selected.take() {
-            self.config.active_scene_mut().sources.retain(|s| s.id != id);
+            self.config
+                .active_scene_mut()
+                .sources
+                .retain(|s| s.id != id);
             self.scene_changed(cx);
         }
     }
@@ -1136,7 +1310,9 @@ impl MainView {
     fn reorder_selected(&mut self, delta: i32, cx: &mut Context<Self>) {
         let Some(id) = self.selected else { return };
         let sources = &mut self.config.active_scene_mut().sources;
-        let Some(ix) = sources.iter().position(|s| s.id == id) else { return };
+        let Some(ix) = sources.iter().position(|s| s.id == id) else {
+            return;
+        };
         let target = ix as i32 + delta;
         if target < 0 || target >= sources.len() as i32 {
             return;
@@ -1162,7 +1338,9 @@ impl MainView {
         let native = self.engine.native_size(id);
         self.change_source_view(id, cx, |source| {
             // Con recorte se ajusta la parte visible, no la imagen completa.
-            let (nw, nh) = native.map(|n| source.crop.visible(n)).unwrap_or((source.w.max(1.), source.h.max(1.)));
+            let (nw, nh) = native
+                .map(|n| source.crop.visible(n))
+                .unwrap_or((source.w.max(1.), source.h.max(1.)));
             let scale = (cw / nw).min(ch / nh);
             source.w = (nw * scale).round();
             source.h = (nh * scale).round();
@@ -1184,10 +1362,18 @@ impl MainView {
     // ----- cuenta atrás -----
 
     /// Modifica una cuenta atrás sin notificar todavía (`(cambió, redimensionó)`).
-    pub(super) fn edit_countdown_silent(&mut self, id: u64, edit: impl FnOnce(&mut Countdown)) -> (bool, bool) {
+    pub(super) fn edit_countdown_silent(
+        &mut self,
+        id: u64,
+        edit: impl FnOnce(&mut Countdown),
+    ) -> (bool, bool) {
         let editing_canvas = self.editing_canvas();
-        let Some(source) = self.source_mut(id) else { return (false, false) };
-        let SourceKind::Countdown(countdown) = &mut source.kind else { return (false, false) };
+        let Some(source) = self.source_mut(id) else {
+            return (false, false);
+        };
+        let SourceKind::Countdown(countdown) = &mut source.kind else {
+            return (false, false);
+        };
         let before = countdown.clone();
         edit(countdown);
         if *countdown == before {
@@ -1209,7 +1395,12 @@ impl MainView {
     /// Modifica una cuenta atrás. Si cambia el tamaño de su texto, la caja se
     /// redimensiona alrededor de su centro conservando la escala que tuviera.
     /// Devuelve `true` si la caja ha cambiado.
-    pub fn edit_countdown(&mut self, id: u64, edit: impl FnOnce(&mut Countdown), cx: &mut Context<Self>) -> bool {
+    pub fn edit_countdown(
+        &mut self,
+        id: u64,
+        edit: impl FnOnce(&mut Countdown),
+        cx: &mut Context<Self>,
+    ) -> bool {
         let (changed, resized) = self.edit_countdown_silent(id, edit);
         if changed {
             self.scene_changed(cx);
@@ -1247,8 +1438,12 @@ impl MainView {
     /// Devuelve la caja de la cuenta atrás a su tamaño real (1:1), sin moverle el centro.
     pub fn countdown_actual_size(&mut self, id: u64, cx: &mut Context<Self>) {
         self.change_source_view(id, cx, |source| {
-            let SourceKind::Countdown(countdown) = &source.kind else { return false };
-            let Some((w, h)) = compositor::countdown_size(countdown) else { return false };
+            let SourceKind::Countdown(countdown) = &source.kind else {
+                return false;
+            };
+            let Some((w, h)) = compositor::countdown_size(countdown) else {
+                return false;
+            };
             let (cx_, cy_) = (source.x + source.w / 2., source.y + source.h / 2.);
             source.set_rect(((cx_ - w / 2.).round(), (cy_ - h / 2.).round(), w, h));
             true
@@ -1271,17 +1466,30 @@ impl MainView {
 
     /// `crop_modifier` (⌥): las esquinas recortan en vez de escalar. Los
     /// tiradores laterales siempre recortan las fuentes que lo admiten.
-    fn preview_mouse_down(&mut self, pos: (f32, f32), handle_radius: f32, crop_modifier: bool, cx: &mut Context<Self>) {
+    fn preview_mouse_down(
+        &mut self,
+        pos: (f32, f32),
+        handle_radius: f32,
+        crop_modifier: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.target = EditTarget::Sources;
         // 1) Tiradores de la fuente seleccionada.
-        if let Some(source) = self.selected.and_then(|id| self.source(id)).filter(|s| !s.locked && s.visible) {
+        if let Some(source) = self
+            .selected
+            .and_then(|id| self.source(id))
+            .filter(|s| !s.locked && s.visible)
+        {
             let hit = handles(source.rect()).into_iter().find(|((hx, hy), _)| {
                 (pos.0 - hx).abs() <= handle_radius && (pos.1 - hy).abs() <= handle_radius
             });
             if let Some((_, edges)) = hit {
                 let corner = edges.count_ones() == 2;
                 // Sin un frame todavía no se conoce el tamaño original y no se puede recortar.
-                let native = self.engine.native_size(source.id).filter(|_| source.kind.supports_crop());
+                let native = self
+                    .engine
+                    .native_size(source.id)
+                    .filter(|_| source.kind.supports_crop());
                 let kind = match native {
                     Some(native) if !corner || crop_modifier => DragKind::Crop(edges, native),
                     _ => DragKind::Resize(edges),
@@ -1298,11 +1506,21 @@ impl MainView {
         }
         // 2) Fuente bajo el cursor, de delante hacia atrás.
         let canvas = self.editing_canvas();
-        let hit = self.config.active_scene().sources.iter().rev().find_map(|source| {
-            let l = source.layout(canvas);
-            (l.visible && pos.0 >= l.x && pos.0 <= l.x + l.w && pos.1 >= l.y && pos.1 <= l.y + l.h)
-                .then_some((source.id, source.locked, (l.x, l.y, l.w, l.h), l.crop))
-        });
+        let hit = self
+            .config
+            .active_scene()
+            .sources
+            .iter()
+            .rev()
+            .find_map(|source| {
+                let l = source.layout(canvas);
+                (l.visible
+                    && pos.0 >= l.x
+                    && pos.0 <= l.x + l.w
+                    && pos.1 >= l.y
+                    && pos.1 <= l.y + l.h)
+                    .then_some((source.id, source.locked, (l.x, l.y, l.w, l.h), l.crop))
+            });
         match hit {
             Some((id, locked, rect, crop)) => {
                 self.selected = Some(id);
@@ -1322,7 +1540,13 @@ impl MainView {
         cx.notify();
     }
 
-    fn preview_mouse_move(&mut self, pos: (f32, f32), free: bool, snap: f32, cx: &mut Context<Self>) {
+    fn preview_mouse_move(
+        &mut self,
+        pos: (f32, f32),
+        free: bool,
+        snap: f32,
+        cx: &mut Context<Self>,
+    ) {
         let Some(drag) = &self.drag else { return };
         let (dx, dy) = (pos.0 - drag.start_mouse.0, pos.1 - drag.start_mouse.1);
         let (sx, sy, sw, sh) = drag.start_rect;
@@ -1337,7 +1561,11 @@ impl MainView {
                         .unwrap_or(value)
                 };
                 let (x, y) = (sx + dx, sy + dy);
-                let (x, y) = if free { (x, y) } else { (snap_axis(x, sw, cw), snap_axis(y, sh, ch)) };
+                let (x, y) = if free {
+                    (x, y)
+                } else {
+                    (snap_axis(x, sw, cw), snap_axis(y, sh, ch))
+                };
                 (x.round(), y.round(), sw, sh)
             }
             DragKind::Resize(edges) if edges.count_ones() == 1 => {
@@ -1355,20 +1583,28 @@ impl MainView {
                 let right = edges & RIGHT != 0;
                 let bottom = edges & BOTTOM != 0;
                 let w = (sw + if right { dx } else { -dx }).max(16.);
-                let h = if free { (sh + if bottom { dy } else { -dy }).max(16.) } else { w * sh / sw.max(1.) };
+                let h = if free {
+                    (sh + if bottom { dy } else { -dy }).max(16.)
+                } else {
+                    w * sh / sw.max(1.)
+                };
                 let x = if right { sx } else { sx + sw - w };
                 let y = if bottom { sy } else { sy + sh - h };
                 (x.round(), y.round(), w.round(), h.round())
             }
             DragKind::Crop(edges, native) => {
-                let (rect, new_crop) = drag_crop(edges, (dx, dy), native, drag.start_rect, drag.start_crop);
+                let (rect, new_crop) =
+                    drag_crop(edges, (dx, dy), native, drag.start_rect, drag.start_crop);
                 crop = new_crop;
                 rect
             }
         };
         let id = drag.id;
         let canvas = self.editing_canvas();
-        if self.source_mut(id).is_some_and(|source| source.set_geometry(canvas, rect, crop)) {
+        if self
+            .source_mut(id)
+            .is_some_and(|source| source.set_geometry(canvas, rect, crop))
+        {
             self.engine.set_source_geometry(id, canvas, rect, crop);
             // Al soltar (`preview_mouse_up`) se notifica a toda la ventana.
             self.preview_signal.update(cx, |_, cx| cx.notify());
@@ -1378,7 +1614,8 @@ impl MainView {
     fn preview_mouse_up(&mut self, cx: &mut Context<Self>) {
         if self.drag.take().is_some() {
             // Cada arrastre es un paso propio de deshacer.
-            self.history.record(&self.config.scenes, self.config.active_scene, false);
+            self.history
+                .record(&self.config.scenes, self.config.active_scene, false);
             self.dirty = true;
             cx.notify();
         }
@@ -1401,17 +1638,25 @@ impl MainView {
             self.start_stream(window, cx);
             return;
         }
-        let detail = problems.iter().map(|p| format!("• {p}")).collect::<Vec<_>>().join("\n");
+        let detail = problems
+            .iter()
+            .map(|p| format!("• {p}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         let answer = window.prompt(
             PromptLevel::Warning,
             tr("Revisa esto antes de emitir", "Check this before streaming"),
             Some(&detail),
-            &[tr("Emitir igualmente", "Stream anyway"), tr("Cancelar", "Cancel")],
+            &[
+                tr("Emitir igualmente", "Stream anyway"),
+                tr("Cancelar", "Cancel"),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(0) {
-                this.update_in(cx, |m, window, cx| m.start_stream(window, cx)).ok();
+                this.update_in(cx, |m, window, cx| m.start_stream(window, cx))
+                    .ok();
             }
         })
         .detach();
@@ -1421,8 +1666,10 @@ impl MainView {
     pub fn start_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(error) = self.engine.start_stream(&self.config) {
             window.push_notification(
-                Notification::error(format!("{error:#}"))
-                    .title(tr("No se pudo iniciar la transmisión", "Couldn't start streaming")),
+                Notification::error(format!("{error:#}")).title(tr(
+                    "No se pudo iniciar la transmisión",
+                    "Couldn't start streaming",
+                )),
                 cx,
             );
         } else {
@@ -1437,11 +1684,15 @@ impl MainView {
     fn live_pages(&self, cx: &App) -> Vec<String> {
         let mut pages = Vec::new();
         for dest in self.config.destinations.iter().filter(|d| d.enabled) {
-            let page = match (dest.platform, &self.twitch.read(cx).user, &self.config.youtube) {
+            let page = match (
+                dest.platform,
+                &self.twitch.read(cx).user,
+                &self.config.youtube,
+            ) {
                 (Platform::Twitch, Some(user), _) => Some(user.edit_stream_info_url()),
-                (Platform::YouTube, _, Some(account)) => {
-                    account.live_page().or_else(|| Platform::YouTube.live_page().map(String::from))
-                }
+                (Platform::YouTube, _, Some(account)) => account
+                    .live_page()
+                    .or_else(|| Platform::YouTube.live_page().map(String::from)),
                 (platform, _, _) => platform.live_page().map(String::from),
             };
             pages.extend(page.filter(|p| !pages.contains(p)));
@@ -1457,7 +1708,8 @@ impl MainView {
         }
         let mut open = std::process::Command::new("/usr/bin/open");
         // `-n`: con Helium ya abierto, `open` ignoraría los argumentos; Helium los pasa a su instancia.
-        open.args(["-n", "-a", "Helium", "--args", "--new-window"]).args(pages);
+        open.args(["-n", "-a", "Helium", "--args", "--new-window"])
+            .args(pages);
         let opened = cx.background_spawn(async move { open.output() });
         cx.spawn_in(window, async move |this, cx| {
             let error = match opened.await {
@@ -1467,7 +1719,8 @@ impl MainView {
             };
             this.update_in(cx, |_, window, cx| {
                 window.push_notification(
-                    Notification::error(error).title(tr("No se pudo abrir Helium", "Couldn't open Helium")),
+                    Notification::error(error)
+                        .title(tr("No se pudo abrir Helium", "Couldn't open Helium")),
                     cx,
                 );
             })
@@ -1489,16 +1742,23 @@ impl MainView {
             if let Some(path) = self.engine.stop_record() {
                 let reveal = path.clone();
                 window.push_notification(
-                    Notification::success(path.file_name().unwrap_or_default().to_string_lossy().to_string())
-                        .title(tr("Grabación guardada", "Recording saved"))
-                        .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+                    Notification::success(
+                        path.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
+                    )
+                    .title(tr("Grabación guardada", "Recording saved"))
+                    .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
                     cx,
                 );
             }
         } else if let Err(error) = self.engine.start_record(&self.config) {
             window.push_notification(
-                Notification::error(format!("{error:#}"))
-                    .title(tr("No se pudo iniciar la grabación", "Couldn't start recording")),
+                Notification::error(format!("{error:#}")).title(tr(
+                    "No se pudo iniciar la grabación",
+                    "Couldn't start recording",
+                )),
                 cx,
             );
         }
@@ -1508,7 +1768,13 @@ impl MainView {
 
     /// Simula un arrastre completo en el preview (coordenadas de lienzo).
     #[cfg(test)]
-    pub fn test_drag(&mut self, from: (f32, f32), to: (f32, f32), free: bool, cx: &mut Context<Self>) {
+    pub fn test_drag(
+        &mut self,
+        from: (f32, f32),
+        to: (f32, f32),
+        free: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.preview_mouse_down(from, 12., false, cx);
         self.preview_mouse_move(to, free, 10., cx);
         self.preview_mouse_up(cx);
@@ -1516,7 +1782,12 @@ impl MainView {
 
     /// Cada paso de un arrastre en el preview por separado: pulsar, mover (`Some`) o soltar (`None`).
     #[cfg(test)]
-    pub fn test_drag_step(&mut self, step: Option<(f32, f32)>, pressed: bool, cx: &mut Context<Self>) {
+    pub fn test_drag_step(
+        &mut self,
+        step: Option<(f32, f32)>,
+        pressed: bool,
+        cx: &mut Context<Self>,
+    ) {
         match (step, pressed) {
             (Some(pos), true) => self.preview_mouse_down(pos, 12., false, cx),
             (Some(pos), false) => self.preview_mouse_move(pos, true, 0., cx),
@@ -1580,7 +1851,8 @@ impl Shell {
         let meter_slots = MeterSlots::default();
         let dock = cx.new(|cx| Dock::new(main.clone(), meters.clone(), meter_slots.clone(), cx));
         let status = cx.new(|cx| StatusBar::new(main.clone(), cx));
-        let preview = cx.new(|cx| PreviewView::new(main.clone(), engine, preview_rx, meters.clone(), cx));
+        let preview =
+            cx.new(|cx| PreviewView::new(main.clone(), engine, preview_rx, meters.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
 
@@ -1599,8 +1871,11 @@ impl Shell {
         let updater = main.read(cx).updater.clone();
         updater.update(cx, |u, cx| u.start(handle, cx));
         // Desde el menú, también con el foco en un diálogo.
-        App::on_action(cx, move |_: &super::CheckForUpdates, cx| updater.update(cx, |u, cx| u.check(true, cx)));
-        let chat_panel = cx.new(|cx| LivePanel::new(main.clone(), chat, twitch, youtube, window, cx));
+        App::on_action(cx, move |_: &super::CheckForUpdates, cx| {
+            updater.update(cx, |u, cx| u.check(true, cx))
+        });
+        let chat_panel =
+            cx.new(|cx| LivePanel::new(main.clone(), chat, twitch, youtube, window, cx));
         let show_chat = chat_panel_visible(&main, cx);
         let _subs = vec![
             cx.observe(&main, |this: &mut Self, main, cx| {
@@ -1615,7 +1890,8 @@ impl Shell {
         // Al cambiar de app con ⌘ pulsado no llega la suelta de la tecla.
         cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if !window.is_window_active() {
-                this.dock.update(cx, |dock, cx| dock.set_scene_hints(false, cx));
+                this.dock
+                    .update(cx, |dock, cx| dock.set_scene_hints(false, cx));
             }
         })
         .detach();
@@ -1645,10 +1921,15 @@ impl Shell {
 
         // Flags de depuración: --settings[=N], --stream, --record (se ejecutan tras abrir la ventana).
         let args: Vec<String> = std::env::args().collect();
-        if args.iter().any(|a| a.starts_with("--settings") || a == "--stream" || a == "--record") {
+        if args
+            .iter()
+            .any(|a| a.starts_with("--settings") || a == "--stream" || a == "--record")
+        {
             let main = main.clone();
             cx.spawn_in(window, async move |_, cx| {
-                cx.background_executor().timer(Duration::from_millis(1200)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(1200))
+                    .await;
                 main.update_in(cx, |m, window, cx| {
                     if crate::flag(&args, "--stream") {
                         m.toggle_stream(window, cx);
@@ -1657,7 +1938,11 @@ impl Shell {
                         m.toggle_record(window, cx);
                     }
                     if let Some(arg) = args.iter().find(|a| a.starts_with("--settings")) {
-                        let tab = arg.split('=').nth(1).and_then(|t| t.parse().ok()).unwrap_or(0);
+                        let tab = arg
+                            .split('=')
+                            .nth(1)
+                            .and_then(|t| t.parse().ok())
+                            .unwrap_or(0);
                         settings::open_tab(m, tab, window, cx);
                     }
                 })
@@ -1667,8 +1952,18 @@ impl Shell {
         }
 
         Self {
-            close_state: CloseState::Open, main, top, preview, dock, status, meters, meter_slots,
-            chat_panel, show_chat, focus, _subs,
+            close_state: CloseState::Open,
+            main,
+            top,
+            preview,
+            dock,
+            status,
+            meters,
+            meter_slots,
+            chat_panel,
+            show_chat,
+            focus,
+            _subs,
         }
     }
 }
@@ -1724,7 +2019,9 @@ impl Shell {
         if self.close_state != CloseState::Stopping {
             self.close_state = CloseState::Stopping;
             // Los tokens renovados en segundo plano, antes del último guardado.
-            let (twitch, youtube) = self.main.read_with(cx, |m, _| (m.twitch.clone(), m.youtube.clone()));
+            let (twitch, youtube) = self
+                .main
+                .read_with(cx, |m, _| (m.twitch.clone(), m.youtube.clone()));
             twitch.update(cx, |t, cx| t.sync_tokens(cx));
             youtube.update(cx, |y, cx| y.sync_tokens(cx));
             self.main.update(cx, |m, _| {
@@ -1762,7 +2059,12 @@ impl Shell {
     /// Rectángulo en pantalla de un lienzo visible en el preview.
     #[cfg(test)]
     pub fn preview_canvas_rect(&self, canvas: Canvas, cx: &App) -> Option<Bounds<Pixels>> {
-        self.preview.read(cx).rects(cx).into_iter().find(|(c, _)| *c == canvas).map(|(_, r)| r)
+        self.preview
+            .read(cx)
+            .rects(cx)
+            .into_iter()
+            .find(|(c, _)| *c == canvas)
+            .map(|(_, r)| r)
     }
 
     #[cfg(test)]
@@ -1791,7 +2093,11 @@ impl Shell {
     /// fuentes, mezclador, destinos y controles).
     #[cfg(test)]
     pub fn dock_panel_renders(&self, cx: &App) -> [usize; 5] {
-        self.dock.read(cx).panels.each_ref().map(|panel| panel.read(cx).renders)
+        self.dock
+            .read(cx)
+            .panels
+            .each_ref()
+            .map(|panel| panel.read(cx).renders)
     }
 
     /// Veces que se ha construido el preview.
@@ -1822,12 +2128,23 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.close_state == CloseState::Stopping {
-            return v_flex().size_full().bg(cx.theme().background).items_center().justify_center()
-                .child(tr("Cerrando Midulive…", "Closing Midulive…")).into_any_element();
+            return v_flex()
+                .size_full()
+                .bg(cx.theme().background)
+                .items_center()
+                .justify_center()
+                .child(tr("Cerrando Midulive…", "Closing Midulive…"))
+                .into_any_element();
         }
         let main = &self.main;
-        let top_style = StyleRefinement::default().w_full().h(px(TOP_HEIGHT)).flex_none();
-        let dock_height = clamp_dock_height(main.read(cx).config.ui.dock_height, window.viewport_size().height.into());
+        let top_style = StyleRefinement::default()
+            .w_full()
+            .h(px(TOP_HEIGHT))
+            .flex_none();
+        let dock_height = clamp_dock_height(
+            main.read(cx).config.ui.dock_height,
+            window.viewport_size().height.into(),
+        );
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -1837,7 +2154,9 @@ impl Render for Shell {
             .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<DockResize>, _, cx| {
                 let bottom: f32 = ev.bounds.bottom().into();
                 let wanted = bottom - f32::from(ev.event.position.y) - STATUS_HEIGHT;
-                let height = clamp_dock_height(wanted.max(DOCK_MIN_HEIGHT), ev.bounds.size.height.into()).round();
+                let height =
+                    clamp_dock_height(wanted.max(DOCK_MIN_HEIGHT), ev.bounds.size.height.into())
+                        .round();
                 this.main.update(cx, |m, _| {
                     if m.config.ui.dock_height != height {
                         m.config.ui.dock_height = height;
@@ -1849,18 +2168,33 @@ impl Render for Shell {
             .on_modifiers_changed(cx.listener(|this, ev: &ModifiersChangedEvent, _, cx| {
                 let m = ev.modifiers;
                 let only_cmd = m.platform && !(m.shift || m.alt || m.control);
-                this.dock.update(cx, |dock, cx| dock.set_scene_hints(only_cmd, cx));
+                this.dock
+                    .update(cx, |dock, cx| dock.set_scene_hints(only_cmd, cx));
             }))
-            .on_action(on(main, |m, _: &OpenSettings, window, cx| settings::open(m, window, cx)))
-            .on_action(on(main, |_, _: &ShowAbout, window, cx| super::about::open(window, cx)))
-            .on_action(on(main, |m, _: &ToggleStream, window, cx| m.toggle_stream(window, cx)))
-            .on_action(on(main, |m, _: &ToggleRecord, window, cx| m.toggle_record(window, cx)))
-            .on_action(on(main, |m, _: &DeleteSelected, _, cx| m.delete_selected(cx)))
+            .on_action(on(main, |m, _: &OpenSettings, window, cx| {
+                settings::open(m, window, cx)
+            }))
+            .on_action(on(main, |_, _: &ShowAbout, window, cx| {
+                super::about::open(window, cx)
+            }))
+            .on_action(on(main, |m, _: &ToggleStream, window, cx| {
+                m.toggle_stream(window, cx)
+            }))
+            .on_action(on(main, |m, _: &ToggleRecord, window, cx| {
+                m.toggle_record(window, cx)
+            }))
+            .on_action(on(main, |m, _: &DeleteSelected, _, cx| {
+                m.delete_selected(cx)
+            }))
             .on_action(on(main, |m, _: &Undo, _, cx| m.undo(cx)))
             .on_action(on(main, |m, _: &Redo, _, cx| m.redo(cx)))
-            .on_action(on(main, |m, _: &CopyItem, window, cx| m.copy_selection(window, cx)))
+            .on_action(on(main, |m, _: &CopyItem, window, cx| {
+                m.copy_selection(window, cx)
+            }))
             .on_action(on(main, |m, _: &PasteItem, _, cx| m.paste(cx)))
-            .on_action(on(main, |m, _: &ToggleChatPanel, _, cx| m.toggle_chat_panel(cx)))
+            .on_action(on(main, |m, _: &ToggleChatPanel, _, cx| {
+                m.toggle_chat_panel(cx)
+            }))
             .on_action(on(main, |m, _: &ChatZoomIn, _, cx| m.zoom_chat(1, cx)))
             .on_action(on(main, |m, _: &ChatZoomOut, _, cx| m.zoom_chat(-1, cx)))
             .on_action(on(main, |m, _: &NudgeLeft, _, cx| m.nudge(-1., 0., cx)))
@@ -1901,10 +2235,17 @@ impl Render for Shell {
                     .flex_none()
                     .w_full()
                     .h(px(dock_height + STATUS_HEIGHT))
-                    .child(AnyView::from(self.dock.clone()).cached(StyleRefinement::default().w_full().h(px(dock_height))))
                     .child(
-                        AnyView::from(self.status.clone())
-                            .cached(StyleRefinement::default().w_full().flex_none().h(px(STATUS_HEIGHT))),
+                        AnyView::from(self.dock.clone())
+                            .cached(StyleRefinement::default().w_full().h(px(dock_height))),
+                    )
+                    .child(
+                        AnyView::from(self.status.clone()).cached(
+                            StyleRefinement::default()
+                                .w_full()
+                                .flex_none()
+                                .h(px(STATUS_HEIGHT)),
+                        ),
                     )
                     // El nivel de los vúmetros, encima de sus pistas (ver `MeterSlots`).
                     .child({
@@ -1919,7 +2260,9 @@ impl Render for Shell {
                         let gray = cx.theme().border;
                         canvas(
                             |_, _, _| {},
-                            move |_, _, window, _| paint_meter_levels(window, &slots.borrow(), db, active, gray),
+                            move |_, _, window, _| {
+                                paint_meter_levels(window, &slots.borrow(), db, active, gray)
+                            },
                         )
                         .absolute()
                         .top_0()
@@ -1970,7 +2313,14 @@ impl Render for DraggedSource {
             .shadow_md()
             .opacity(0.92)
             .child(self.icon.clone().small().text_color(theme.muted_foreground))
-            .child(div().min_w_0().truncate().text_sm().text_color(theme.foreground).child(self.name.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(self.name.clone()),
+            )
     }
 }
 
@@ -1987,8 +2337,13 @@ impl Render for DockResize {
 /// Altura del panel inferior (sin la barra de estado): la guardada o la de por
 /// defecto, sin bajar del mínimo ni dejar el preview sin sitio.
 fn clamp_dock_height(saved: f32, window_height: f32) -> f32 {
-    let wanted = if saved.is_finite() && saved > 0. { saved } else { DOCK_HEIGHT };
-    let max = (window_height - TOP_HEIGHT - STATUS_HEIGHT - PREVIEW_MIN_HEIGHT).max(DOCK_MIN_HEIGHT);
+    let wanted = if saved.is_finite() && saved > 0. {
+        saved
+    } else {
+        DOCK_HEIGHT
+    };
+    let max =
+        (window_height - TOP_HEIGHT - STATUS_HEIGHT - PREVIEW_MIN_HEIGHT).max(DOCK_MIN_HEIGHT);
     wanted.clamp(DOCK_MIN_HEIGHT, max)
 }
 
@@ -2049,8 +2404,18 @@ impl Render for TopBar {
                 h_flex()
                     .gap_2()
                     .child(div().font_bold().text_sm().child("Midulive"))
-                    .child(div().text_color(theme.muted_foreground).text_xs().child("/"))
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(m.config.active_scene().name.clone())),
+                    .child(
+                        div()
+                            .text_color(theme.muted_foreground)
+                            .text_xs()
+                            .child("/"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(m.config.active_scene().name.clone()),
+                    ),
             )
             .child(
                 h_flex()
@@ -2058,15 +2423,24 @@ impl Render for TopBar {
                     .pr_3()
                     .children(super::update::button(&m.updater, m.is_live(), cx))
                     .when(stats.streaming, |el| {
-                        el.child(badge(trf!("EN VIVO  {}", "LIVE  {}", format_clock(stats.stream_secs)), palette::live()))
+                        el.child(badge(
+                            trf!("EN VIVO  {}", "LIVE  {}", format_clock(stats.stream_secs)),
+                            palette::live(),
+                        ))
                     })
                     .when(stats.recording, |el| {
-                        el.child(badge(format!("REC  {}", format_clock(stats.record_secs)), palette::live()))
+                        el.child(badge(
+                            format!("REC  {}", format_clock(stats.record_secs)),
+                            palette::live(),
+                        ))
                     })
                     .map(|el| {
                         if !m.config.vertical.enabled {
                             return el.child(
-                                div().text_xs().text_color(theme.muted_foreground).child(format!("{cw}×{ch}")),
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!("{cw}×{ch}")),
                             );
                         }
                         // Con dos lienzos: qué lienzos se ven en el preview (uno o los dos, nunca ninguno).
@@ -2080,12 +2454,23 @@ impl Render for TopBar {
                             let last = on_ && shown.len() == 1;
                             let name = canvas.label().to_lowercase();
                             let tip: SharedString = if last {
-                                tr("Siempre se ve al menos un lienzo", "At least one canvas is always shown").into()
+                                tr(
+                                    "Siempre se ve al menos un lienzo",
+                                    "At least one canvas is always shown",
+                                )
+                                .into()
                             } else if on_ {
-                                trf!("Ocultar el lienzo {name} del preview", "Hide the {name} canvas from the preview").into()
+                                trf!(
+                                    "Ocultar el lienzo {name} del preview",
+                                    "Hide the {name} canvas from the preview"
+                                )
+                                .into()
                             } else {
-                                trf!("Ver también el lienzo {name} en el preview", "Also show the {name} canvas in the preview")
-                                    .into()
+                                trf!(
+                                    "Ver también el lienzo {name} en el preview",
+                                    "Also show the {name} canvas in the preview"
+                                )
+                                .into()
                             };
                             h_flex()
                                 .id(id)
@@ -2107,15 +2492,20 @@ impl Render for TopBar {
                                                 inset: false,
                                             }])
                                     } else {
-                                        el.text_color(theme.muted_foreground)
-                                            .hover(|s| s.bg(theme.secondary_hover).text_color(theme.foreground))
+                                        el.text_color(theme.muted_foreground).hover(|s| {
+                                            s.bg(theme.secondary_hover).text_color(theme.foreground)
+                                        })
                                     }
                                 })
                                 .when(!last, |el| el.cursor_pointer())
                                 .child(icon.icon().small())
                                 .child(canvas.label())
-                                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                .on_click(on(&main, move |m, _: &ClickEvent, _, cx| m.toggle_canvas_shown(canvas, cx)))
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(tip.clone()).build(window, cx)
+                                })
+                                .on_click(on(&main, move |m, _: &ClickEvent, _, cx| {
+                                    m.toggle_canvas_shown(canvas, cx)
+                                }))
                         };
                         el.child(own_clicks(
                             h_flex()
@@ -2132,8 +2522,9 @@ impl Render for TopBar {
                     })
                     .when(m.has_chat_accounts(), |el| {
                         el.child(own_clicks(
-                            super::live_panel::toggle_button(m.config.ui.twitch_panel)
-                                .on_click(on(&main, |m, _: &ClickEvent, _, cx| m.toggle_chat_panel(cx))),
+                            super::live_panel::toggle_button(m.config.ui.twitch_panel).on_click(
+                                on(&main, |m, _: &ClickEvent, _, cx| m.toggle_chat_panel(cx)),
+                            ),
                         ))
                     })
                     .child(own_clicks(
@@ -2164,7 +2555,9 @@ impl Render for TopBar {
                             .small()
                             .icon(IconName::Settings)
                             .tooltip(tr("Ajustes (⌘,)", "Settings (⌘,)"))
-                            .on_click(on(&main, |m, _: &ClickEvent, window, cx| settings::open(m, window, cx))),
+                            .on_click(on(&main, |m, _: &ClickEvent, window, cx| {
+                                settings::open(m, window, cx)
+                            })),
                     )),
             )
     }
@@ -2195,13 +2588,19 @@ type CanvasRects = ArrayVec<(Canvas, Bounds<Pixels>), 2>;
 /// con su nombre encima, centrados como grupo.
 fn canvas_rects(container: Bounds<Pixels>, canvases: &[(Canvas, (u32, u32))]) -> CanvasRects {
     if let [(canvas, size)] = canvases {
-        return [(*canvas, video_rect(container, *size))].into_iter().collect();
+        return [(*canvas, video_rect(container, *size))]
+            .into_iter()
+            .collect();
     }
     let (cw, ch): (f32, f32) = (container.size.width.into(), container.size.height.into());
-    let aspects = canvases.iter().map(|(_, (w, h))| *w as f32 / (*h).max(1) as f32);
+    let aspects = canvases
+        .iter()
+        .map(|(_, (w, h))| *w as f32 / (*h).max(1) as f32);
     let aspect_sum: f32 = aspects.clone().sum();
     let gap = CANVAS_GAP * canvases.len().saturating_sub(1) as f32;
-    let h = (ch - CANVAS_LABEL).min((cw - gap) / aspect_sum.max(0.01)).max(1.);
+    let h = (ch - CANVAS_LABEL)
+        .min((cw - gap) / aspect_sum.max(0.01))
+        .max(1.);
     let total = h * aspect_sum + gap;
     let mut x = (cw - total) / 2.;
     let y = (ch - h - CANVAS_LABEL) / 2. + CANVAS_LABEL;
@@ -2247,21 +2646,38 @@ fn paint_canvas_label(
     let mut x = rect.origin.x;
     if active {
         let dot = px(6.);
-        let bounds = Bounds { origin: point(x, top + (line_height - dot) / 2.), size: size(dot, dot) };
+        let bounds = Bounds {
+            origin: point(x, top + (line_height - dot) / 2.),
+            size: size(dot, dot),
+        };
         window.paint_quad(fill(bounds, palette::accent()).corner_radii(dot / 2.));
         x += dot + px(6.);
     }
     let line = window.text_system().shape_line(text, px(12.), &[run], None);
-    let _ = line.paint(point(x, top), line_height, TextAlign::Left, None, window, cx);
+    let _ = line.paint(
+        point(x, top),
+        line_height,
+        TextAlign::Left,
+        None,
+        window,
+        cx,
+    );
 }
 
 /// Rectángulo del vídeo dentro del contenedor (ajuste "contain").
 fn video_rect(container: Bounds<Pixels>, canvas: (u32, u32)) -> Bounds<Pixels> {
     let (cw, ch): (f32, f32) = (container.size.width.into(), container.size.height.into());
     let aspect = canvas.0.max(1) as f32 / canvas.1.max(1) as f32;
-    let (w, h) = if cw / ch.max(1.) > aspect { (ch * aspect, ch) } else { (cw, cw / aspect) };
+    let (w, h) = if cw / ch.max(1.) > aspect {
+        (ch * aspect, ch)
+    } else {
+        (cw, cw / aspect)
+    };
     Bounds {
-        origin: point(container.origin.x + px((cw - w) / 2.), container.origin.y + px((ch - h) / 2.)),
+        origin: point(
+            container.origin.x + px((cw - w) / 2.),
+            container.origin.y + px((ch - h) / 2.),
+        ),
         size: size(px(w), px(h)),
     }
 }
@@ -2275,7 +2691,10 @@ impl PreviewView {
         cx: &mut Context<Self>,
     ) -> Self {
         let signal = main.read(cx).preview_signal.clone();
-        let _subs = [cx.observe(&main, |_, _, cx| cx.notify()), cx.observe(&signal, |_, _, cx| cx.notify())];
+        let _subs = [
+            cx.observe(&main, |_, _, cx| cx.notify()),
+            cx.observe(&signal, |_, _, cx| cx.notify()),
+        ];
         // En los tests headless el planificador es determinista y no admite
         // despertares desde el hilo del compositor.
         #[cfg(not(test))]
@@ -2287,10 +2706,13 @@ impl PreviewView {
                     eprintln!("[ui] preview frame {n}");
                 }
                 // Los vúmetros se leen en el mismo repintado que el frame.
-                if this.update(cx, |_, cx| {
-                    cx.notify();
-                    meters.update(cx, |m, cx| m.preview_frame(cx));
-                }).is_err() {
+                if this
+                    .update(cx, |_, cx| {
+                        cx.notify();
+                        meters.update(cx, |m, cx| m.preview_frame(cx));
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -2313,7 +2735,9 @@ impl PreviewView {
 
     /// Rectángulos en pantalla de los lienzos visibles según el último frame pintado.
     fn rects(&self, cx: &App) -> CanvasRects {
-        let Some(container) = self.bounds.get() else { return CanvasRects::new() };
+        let Some(container) = self.bounds.get() else {
+            return CanvasRects::new();
+        };
         canvas_rects(container, &self.main.read(cx).shown_canvas_sizes())
     }
 
@@ -2321,7 +2745,9 @@ impl PreviewView {
     fn hide_chat_buttons(&self, cx: &App) -> Vec<AnyElement> {
         const SIZE: f32 = 24.;
         let m = self.main.read(cx);
-        let Some(container) = self.bounds.get().filter(|_| m.chat_highlight.is_some()) else { return Vec::new() };
+        let Some(container) = self.bounds.get().filter(|_| m.chat_highlight.is_some()) else {
+            return Vec::new();
+        };
         let button = |(canvas, rect): (Canvas, Bounds<Pixels>)| {
             let (x, y, w, _) = self.engine.chat_rect(canvas)?;
             let k = f32::from(rect.size.width) / m.config.canvas_size(canvas).0.max(1) as f32;
@@ -2347,8 +2773,15 @@ impl PreviewView {
                     .occlude()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, cx| chat.update(cx, |c, cx| c.hide_on_stream(cx)))
-                    .tooltip(|window, cx| Tooltip::new(tr("Quitar del directo", "Remove from stream")).build(window, cx))
-                    .child(Icon::new(IconName::Close).with_size(px(14.)).text_color(rgb(0x15171C)))
+                    .tooltip(|window, cx| {
+                        Tooltip::new(tr("Quitar del directo", "Remove from stream"))
+                            .build(window, cx)
+                    })
+                    .child(
+                        Icon::new(IconName::Close)
+                            .with_size(px(14.))
+                            .text_color(rgb(0x15171C)),
+                    )
                     .into_any_element(),
             )
         };
@@ -2359,17 +2792,26 @@ impl PreviewView {
     /// etiqueta. Es de la interfaz: no sale en el directo.
     fn twitch_marks(&self, cx: &App) -> Vec<AnyElement> {
         let m = self.main.read(cx);
-        let Some(container) = self.bounds.get() else { return Vec::new() };
+        let Some(container) = self.bounds.get() else {
+            return Vec::new();
+        };
         let purple = rgb(super::TWITCH_PURPLE);
         let mut marks = Vec::new();
         for (canvas, rect) in self.rects(cx) {
             let k = f32::from(rect.size.width) / m.config.canvas_size(canvas).0.max(1) as f32;
-            for source in m.config.active_scene().sources.iter().filter(|s| s.kind.twitch_only()) {
+            for source in m
+                .config
+                .active_scene()
+                .sources
+                .iter()
+                .filter(|s| s.kind.twitch_only())
+            {
                 let layout = source.layout(canvas);
                 if !layout.visible || layout.w < 1. || layout.h < 1. {
                     continue;
                 }
-                let origin = rect.origin - container.origin + point(px(layout.x * k), px(layout.y * k));
+                let origin =
+                    rect.origin - container.origin + point(px(layout.x * k), px(layout.y * k));
                 let tag = h_flex()
                     .absolute()
                     .top_0()
@@ -2413,7 +2855,12 @@ impl PreviewView {
 
     /// Convierte una posición de ventana a coordenadas de un lienzo y devuelve
     /// también cuántos píxeles de lienzo equivalen a un píxel de pantalla.
-    fn to_canvas(&self, position: Point<Pixels>, canvas: Canvas, cx: &App) -> Option<((f32, f32), f32)> {
+    fn to_canvas(
+        &self,
+        position: Point<Pixels>,
+        canvas: Canvas,
+        cx: &App,
+    ) -> Option<((f32, f32), f32)> {
         let rect = self.rects(cx).into_iter().find(|(c, _)| *c == canvas)?.1;
         let (rw, rh): (f32, f32) = (rect.size.width.into(), rect.size.height.into());
         if rw < 1. || rh < 1. {
@@ -2443,14 +2890,23 @@ impl Render for PreviewView {
         let editing = m.editing_canvas();
         let canvas_size = m.config.canvas_size(editing);
         let canvases = m.shown_canvas_sizes();
-        let selection = m.selected.and_then(|id| m.config.active_scene().sources.iter().find(|s| s.id == id)).map(|source| {
-            let layout = source.layout(editing);
-            ((layout.x, layout.y, layout.w, layout.h), layout.crop, source.locked)
-        });
+        let selection = m
+            .selected
+            .and_then(|id| m.config.active_scene().sources.iter().find(|s| s.id == id))
+            .map(|source| {
+                let layout = source.layout(editing);
+                (
+                    (layout.x, layout.y, layout.w, layout.h),
+                    layout.crop,
+                    source.locked,
+                )
+            });
         let empty = m.config.active_scene().sources.is_empty();
         self.engine.preview_seen();
-        let frames: ArrayVec<(Canvas, crate::engine::sys::PixelBuffer), 2> =
-            canvases.iter().filter_map(|(c, _)| Some((*c, self.engine.preview_frame(*c)?))).collect();
+        let frames: ArrayVec<(Canvas, crate::engine::sys::PixelBuffer), 2> = canvases
+            .iter()
+            .filter_map(|(c, _)| Some((*c, self.engine.preview_frame(*c)?)))
+            .collect();
         let hide_chat = self.hide_chat_buttons(cx);
         let twitch_marks = self.twitch_marks(cx);
         let muted = cx.theme().muted_foreground;
@@ -2474,7 +2930,9 @@ impl Render for PreviewView {
                     this.main.update(cx, |m, cx| m.set_editing(canvas, cx));
                     if let Some((pos, scale)) = this.to_canvas(ev.position, canvas, cx) {
                         let alt = ev.modifiers.alt;
-                        this.main.update(cx, |m, cx| m.preview_mouse_down(pos, HANDLE * scale, alt, cx));
+                        this.main.update(cx, |m, cx| {
+                            m.preview_mouse_down(pos, HANDLE * scale, alt, cx)
+                        });
                     }
                 }),
             )
@@ -2485,16 +2943,21 @@ impl Render for PreviewView {
                 let canvas = this.main.read(cx).editing_canvas();
                 if let Some((pos, scale)) = this.to_canvas(ev.position, canvas, cx) {
                     let free = ev.modifiers.shift;
-                    this.main.update(cx, |m, cx| m.preview_mouse_move(pos, free, 8. * scale, cx));
+                    this.main
+                        .update(cx, |m, cx| m.preview_mouse_move(pos, free, 8. * scale, cx));
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.main.update(cx, |m, cx| m.preview_mouse_up(cx))),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.main.update(cx, |m, cx| m.preview_mouse_up(cx))
+                }),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, cx| this.main.update(cx, |m, cx| m.preview_mouse_up(cx))),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.main.update(cx, |m, cx| m.preview_mouse_up(cx))
+                }),
             )
             .child(
                 div()
@@ -2510,19 +2973,33 @@ impl Render for PreviewView {
                                 for ((canvas, rect), (_, size)) in rects.iter().zip(&canvases) {
                                     let pw = (f32::from(rect.size.width) * scale) as u32;
                                     let ph = (f32::from(rect.size.height) * scale) as u32;
-                                    engine.set_preview_size(*canvas, pw.min(size.0), ph.min(size.1));
+                                    engine.set_preview_size(
+                                        *canvas,
+                                        pw.min(size.0),
+                                        ph.min(size.1),
+                                    );
                                 }
                                 rects
                             },
                             move |_, rects, window, cx| {
                                 for (canvas, rect) in &rects {
-                                    if let Some((_, frame)) = frames.iter().find(|(c, _)| c == canvas) {
+                                    if let Some((_, frame)) =
+                                        frames.iter().find(|(c, _)| c == canvas)
+                                    {
                                         window.paint_surface(*rect, frame.0.clone());
                                     }
                                 }
                                 if rects.len() > 1 {
                                     for (canvas, rect) in &rects {
-                                        paint_canvas_label(*canvas, *rect, *canvas == editing, foreground, muted, window, cx);
+                                        paint_canvas_label(
+                                            *canvas,
+                                            *rect,
+                                            *canvas == editing,
+                                            foreground,
+                                            muted,
+                                            window,
+                                            cx,
+                                        );
                                     }
                                 }
                             },
@@ -2551,9 +3028,12 @@ impl Render for PreviewView {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
-                                let Some(((x, y, w, h), crop, locked)) = selection else { return };
-                                let Some((_, rect)) =
-                                    canvas_rects(bounds, &canvases).into_iter().find(|(c, _)| *c == editing)
+                                let Some(((x, y, w, h), crop, locked)) = selection else {
+                                    return;
+                                };
+                                let Some((_, rect)) = canvas_rects(bounds, &canvases)
+                                    .into_iter()
+                                    .find(|(c, _)| *c == editing)
                                 else {
                                     return;
                                 };
@@ -2574,7 +3054,10 @@ impl Render for PreviewView {
                                     (quad(left, top, t, bh), crop.left > 0.),
                                     (quad(left + bw - t, top, t, bh), crop.right > 0.),
                                 ] {
-                                    window.paint_quad(fill(edge, if cropped { palette::ok() } else { color }));
+                                    window.paint_quad(fill(
+                                        edge,
+                                        if cropped { palette::ok() } else { color },
+                                    ));
                                 }
                                 if !locked {
                                     let hs = px(HANDLE);
@@ -2585,10 +3068,16 @@ impl Render for PreviewView {
                                             LEFT | RIGHT => (hs * 0.7, hs * 1.6),
                                             _ => (hs, hs),
                                         };
-                                        let (hx, hy) = (rect.origin.x + px(hx), rect.origin.y + px(hy));
+                                        let (hx, hy) =
+                                            (rect.origin.x + px(hx), rect.origin.y + px(hy));
                                         let handle = quad(hx - hw / 2., hy - hh / 2., hw, hh);
                                         window.paint_quad(fill(handle, gpui_kit::white()));
-                                        let inner = quad(hx - hw / 2. + t, hy - hh / 2. + t, hw - t * 2., hh - t * 2.);
+                                        let inner = quad(
+                                            hx - hw / 2. + t,
+                                            hy - hh / 2. + t,
+                                            hw - t * 2.,
+                                            hh - t * 2.,
+                                        );
                                         window.paint_quad(fill(inner, color));
                                     }
                                 }
@@ -2644,8 +3133,13 @@ enum DockPanel {
 }
 
 impl DockPanel {
-    const ALL: [DockPanel; 5] =
-        [DockPanel::Scenes, DockPanel::Sources, DockPanel::Mixer, DockPanel::Destinations, DockPanel::Controls];
+    const ALL: [DockPanel; 5] = [
+        DockPanel::Scenes,
+        DockPanel::Sources,
+        DockPanel::Mixer,
+        DockPanel::Destinations,
+        DockPanel::Controls,
+    ];
 }
 
 /// Una columna del panel inferior como vista cacheada propia. Cada una se
@@ -2663,7 +3157,12 @@ struct DockColumn {
 }
 
 impl DockColumn {
-    fn new(dock: WeakEntity<Dock>, main: Entity<MainView>, panel: DockPanel, cx: &mut Context<Self>) -> Self {
+    fn new(
+        dock: WeakEntity<Dock>,
+        main: Entity<MainView>,
+        panel: DockPanel,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut _subs = vec![cx.observe(&main, |_, _, cx| cx.notify())];
         if matches!(panel, DockPanel::Destinations | DockPanel::Controls) {
             // En directo: kbps y estado de cada destino, y lo que muestran los controles.
@@ -2692,7 +3191,9 @@ impl Render for DockColumn {
             self.renders += 1;
         }
         let root = v_flex().size_full();
-        let Some(dock) = self.dock.upgrade() else { return root };
+        let Some(dock) = self.dock.upgrade() else {
+            return root;
+        };
         let main = self.main.clone();
         let d = dock.read(cx);
         let m = main.read(cx);
@@ -2771,7 +3272,10 @@ struct StatusBar {
 impl StatusBar {
     fn new(main: Entity<MainView>, cx: &mut Context<Self>) -> Self {
         let ticker = main.read(cx).ticker.clone();
-        let _subs = [cx.observe(&main, |_, _, cx| cx.notify()), cx.observe(&ticker, |_, _, cx| cx.notify())];
+        let _subs = [
+            cx.observe(&main, |_, _, cx| cx.notify()),
+            cx.observe(&ticker, |_, _, cx| cx.notify()),
+        ];
         Self {
             main,
             #[cfg(test)]
@@ -2803,20 +3307,51 @@ struct Column {
 
 /// Escenas, fuentes, mezclador, destinos y controles.
 const COLUMNS: [Column; 5] = [
-    Column { default: Some(190.), min: 140., max: 420., fixed: true },
-    Column { default: None, min: 180., max: f32::MAX, fixed: false },
-    Column { default: None, min: 220., max: f32::MAX, fixed: false },
-    Column { default: None, min: 180., max: f32::MAX, fixed: false },
-    Column { default: Some(236.), min: 200., max: 360., fixed: true },
+    Column {
+        default: Some(190.),
+        min: 140.,
+        max: 420.,
+        fixed: true,
+    },
+    Column {
+        default: None,
+        min: 180.,
+        max: f32::MAX,
+        fixed: false,
+    },
+    Column {
+        default: None,
+        min: 220.,
+        max: f32::MAX,
+        fixed: false,
+    },
+    Column {
+        default: None,
+        min: 180.,
+        max: f32::MAX,
+        fixed: false,
+    },
+    Column {
+        default: Some(236.),
+        min: 200.,
+        max: 360.,
+        fixed: true,
+    },
 ];
 /// Separación horizontal entre columnas (la mitad a cada lado de cada una).
 const COLUMN_GAP: f32 = 8.;
 
 impl Dock {
-    fn new(main: Entity<MainView>, meters: Entity<Meters>, meter_slots: MeterSlots, cx: &mut Context<Self>) -> Self {
+    fn new(
+        main: Entity<MainView>,
+        meters: Entity<Meters>,
+        meter_slots: MeterSlots,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let columns = cx.new(|_| ResizableState::default());
         let dock = cx.weak_entity();
-        let panels = DockPanel::ALL.map(|panel| cx.new(|cx| DockColumn::new(dock.clone(), main.clone(), panel, cx)));
+        let panels = DockPanel::ALL
+            .map(|panel| cx.new(|cx| DockColumn::new(dock.clone(), main.clone(), panel, cx)));
         let _subs = [
             // Los anchos guardados de las columnas.
             cx.observe(&main, |_, _, cx| cx.notify()),
@@ -2831,15 +3366,23 @@ impl Dock {
             }),
             cx.observe(&columns, |_, _, cx| cx.notify()),
             // Recuerda los anchos al soltar un divisor.
-            cx.subscribe(&columns, |this: &mut Self, columns, _: &ResizablePanelEvent, cx| {
-                let sizes: Vec<f32> = columns.read(cx).sizes().iter().map(|w| f32::from(*w).round()).collect();
-                this.main.update(cx, |m, cx| {
-                    if sizes.len() == COLUMNS.len() && m.config.ui.dock_columns != sizes {
-                        m.config.ui.dock_columns = sizes;
-                        m.settings_changed(cx);
-                    }
-                });
-            }),
+            cx.subscribe(
+                &columns,
+                |this: &mut Self, columns, _: &ResizablePanelEvent, cx| {
+                    let sizes: Vec<f32> = columns
+                        .read(cx)
+                        .sizes()
+                        .iter()
+                        .map(|w| f32::from(*w).round())
+                        .collect();
+                    this.main.update(cx, |m, cx| {
+                        if sizes.len() == COLUMNS.len() && m.config.ui.dock_columns != sizes {
+                            m.config.ui.dock_columns = sizes;
+                            m.settings_changed(cx);
+                        }
+                    });
+                },
+            ),
         ];
         Self {
             main,
@@ -2889,7 +3432,10 @@ impl Dock {
             return;
         }
         let now = cx.background_executor().now();
-        self.hold = Hold::Releasing { from: self.hold.progress(now), at: now };
+        self.hold = Hold::Releasing {
+            from: self.hold.progress(now),
+            at: now,
+        };
         self.hold_hint = true;
         self.hold_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(HOLD_HINT).await;
@@ -2916,12 +3462,22 @@ impl Dock {
             return COLUMNS.each_ref().map(|c| c.default);
         }
         let width = |ix: usize| saved[ix].clamp(COLUMNS[ix].min, COLUMNS[ix].max);
-        let fixed: f32 = (0..COLUMNS.len()).filter(|&ix| COLUMNS[ix].fixed).map(width).sum();
-        let flexible: f32 = (0..COLUMNS.len()).filter(|&ix| !COLUMNS[ix].fixed).map(width).sum();
+        let fixed: f32 = (0..COLUMNS.len())
+            .filter(|&ix| COLUMNS[ix].fixed)
+            .map(width)
+            .sum();
+        let flexible: f32 = (0..COLUMNS.len())
+            .filter(|&ix| !COLUMNS[ix].fixed)
+            .map(width)
+            .sum();
         let scale = ((available - fixed) / flexible).max(0.);
         std::array::from_fn(|ix| {
             let c = &COLUMNS[ix];
-            Some(if c.fixed { width(ix) } else { (width(ix) * scale).max(c.min) })
+            Some(if c.fixed {
+                width(ix)
+            } else {
+                (width(ix) * scale).max(c.min)
+            })
         })
     }
 }
@@ -2939,10 +3495,18 @@ fn divider_handle() -> ResizeHandleRenderer {
         // Vertical: el tirador cambia alturas, así que la línea es horizontal.
         let horizontal = handle.axis() == Axis::Vertical;
         let line = div().flex_none().flex().bg(cx.theme().border.opacity(0.6));
-        let line = if horizontal { line.h(px(1.)).w_full().justify_center() } else { line.w(px(1.)).h_full().items_center() };
+        let line = if horizontal {
+            line.h(px(1.)).w_full().justify_center()
+        } else {
+            line.w(px(1.)).h_full().items_center()
+        };
         Some(
             line.when(length > 0., |line| {
-                let bar = div().flex_none().rounded_full().bg(palette::accent()).opacity(opacity);
+                let bar = div()
+                    .flex_none()
+                    .rounded_full()
+                    .bg(palette::accent())
+                    .opacity(opacity);
                 line.child(if horizontal {
                     bar.h(px(3.)).mt(px(-1.)).w(px(length))
                 } else {
@@ -3000,7 +3564,11 @@ fn panel(
 }
 
 fn tool(id: &'static str, icon: impl Into<Icon>, tip: &'static str) -> Button {
-    Button::new(id).ghost().xsmall().icon(icon.into()).tooltip(tip)
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .icon(icon.into())
+        .tooltip(tip)
 }
 
 /// Icono del set Lucide incluido en gpui-kit que no tiene variante en `IconName`.
@@ -3016,53 +3584,98 @@ fn menu_item(
     })
 }
 
-fn scene_menu(menu: PopupMenu, main: &WeakEntity<MainView>, id: u64, can_paste: bool, can_delete: bool) -> PopupMenu {
-    menu.item(menu_item(main, tr("Copiar escena", "Copy scene"), move |m, window, cx| m.copy_scene(id, window, cx)).action(Box::new(CopyItem)))
-        .item(
-            menu_item(main, tr("Pegar", "Paste"), move |m, _, cx| {
-                m.focus_scene(id, cx);
-                m.paste(cx);
-            })
-            .action(Box::new(PasteItem))
-            .disabled(!can_paste),
+fn scene_menu(
+    menu: PopupMenu,
+    main: &WeakEntity<MainView>,
+    id: u64,
+    can_paste: bool,
+    can_delete: bool,
+) -> PopupMenu {
+    menu.item(
+        menu_item(
+            main,
+            tr("Copiar escena", "Copy scene"),
+            move |m, window, cx| m.copy_scene(id, window, cx),
         )
-        .item(menu_item(main, tr("Duplicar", "Duplicate"), move |m, _, cx| {
+        .action(Box::new(CopyItem)),
+    )
+    .item(
+        menu_item(main, tr("Pegar", "Paste"), move |m, _, cx| {
+            m.focus_scene(id, cx);
+            m.paste(cx);
+        })
+        .action(Box::new(PasteItem))
+        .disabled(!can_paste),
+    )
+    .item(menu_item(
+        main,
+        tr("Duplicar", "Duplicate"),
+        move |m, _, cx| {
             m.focus_scene(id, cx);
             m.duplicate_scene(cx);
-        }))
-        .separator()
-        .item(menu_item(main, tr("Renombrar…", "Rename…"), move |m, window, cx| {
+        },
+    ))
+    .separator()
+    .item(menu_item(
+        main,
+        tr("Renombrar…", "Rename…"),
+        move |m, window, cx| {
             m.focus_scene(id, cx);
             dialogs::rename_scene(m, window, cx);
-        }))
-        .item(
-            menu_item(main, tr("Eliminar", "Delete"), move |m, _, cx| {
-                m.focus_scene(id, cx);
-                m.delete_scene(cx);
-            })
-            .disabled(!can_delete),
-        )
+        },
+    ))
+    .item(
+        menu_item(main, tr("Eliminar", "Delete"), move |m, _, cx| {
+            m.focus_scene(id, cx);
+            m.delete_scene(cx);
+        })
+        .disabled(!can_delete),
+    )
 }
 
-fn source_menu(menu: PopupMenu, main: &WeakEntity<MainView>, id: u64, can_paste: bool) -> PopupMenu {
-    menu.item(menu_item(main, tr("Copiar fuente", "Copy source"), move |m, window, cx| m.copy_source(id, window, cx)).action(Box::new(CopyItem)))
-        .item(menu_item(main, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx)).action(Box::new(PasteItem)).disabled(!can_paste))
-        .separator()
-        .item(menu_item(main, tr("Propiedades…", "Properties…"), move |m, window, cx| {
+fn source_menu(
+    menu: PopupMenu,
+    main: &WeakEntity<MainView>,
+    id: u64,
+    can_paste: bool,
+) -> PopupMenu {
+    menu.item(
+        menu_item(
+            main,
+            tr("Copiar fuente", "Copy source"),
+            move |m, window, cx| m.copy_source(id, window, cx),
+        )
+        .action(Box::new(CopyItem)),
+    )
+    .item(
+        menu_item(main, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx))
+            .action(Box::new(PasteItem))
+            .disabled(!can_paste),
+    )
+    .separator()
+    .item(menu_item(
+        main,
+        tr("Propiedades…", "Properties…"),
+        move |m, window, cx| {
             m.focus_source(id, cx);
             dialogs::edit_source(m, id, window, cx);
-        }))
-        .item(
-            menu_item(main, tr("Eliminar", "Delete"), move |m, _, cx| {
-                m.focus_source(id, cx);
-                m.delete_selected(cx);
-            })
-            .action(Box::new(DeleteSelected)),
-        )
+        },
+    ))
+    .item(
+        menu_item(main, tr("Eliminar", "Delete"), move |m, _, cx| {
+            m.focus_source(id, cx);
+            m.delete_selected(cx);
+        })
+        .action(Box::new(DeleteSelected)),
+    )
 }
 
 /// Problemas que conviene revisar antes de emitir (vacío: todo en orden).
-pub fn preflight_problems(config: &Config, mic_live: bool, health: &[(u64, FrameHealth)]) -> Vec<String> {
+pub fn preflight_problems(
+    config: &Config,
+    mic_live: bool,
+    health: &[(u64, FrameHealth)],
+) -> Vec<String> {
     let mut problems = Vec::new();
     let audio = &config.audio;
     if audio.mic_enabled && audio.mic_muted {
@@ -3078,22 +3691,36 @@ pub fn preflight_problems(config: &Config, mic_live: bool, health: &[(u64, Frame
     }
     let scene = config.active_scene();
     for (id, state) in health {
-        let Some(source) = scene.sources.iter().find(|s| s.id == *id) else { continue };
+        let Some(source) = scene.sources.iter().find(|s| s.id == *id) else {
+            continue;
+        };
         match state {
             FrameHealth::Missing => problems.push(trf!(
                 "«{}» no muestra imagen: revisa el permiso, el dispositivo o la ventana capturada.",
                 "“{}” shows no image: check the permission, the device or the captured window.",
                 source.name
             )),
-            FrameHealth::Black => problems.push(trf!("«{}» se ve en negro.", "“{}” is showing black.", source.name)),
+            FrameHealth::Black => problems.push(trf!(
+                "«{}» se ve en negro.",
+                "“{}” is showing black.",
+                source.name
+            )),
             FrameHealth::Ok => {}
         }
     }
     for dest in config.destinations.iter().filter(|d| d.enabled) {
         if dest.key.trim().is_empty() {
-            problems.push(trf!("{}: falta la clave de emisión.", "{}: stream key missing.", dest.name));
+            problems.push(trf!(
+                "{}: falta la clave de emisión.",
+                "{}: stream key missing.",
+                dest.name
+            ));
         } else if dest.server.trim().is_empty() {
-            problems.push(trf!("{}: falta la URL del servidor.", "{}: server URL missing.", dest.name));
+            problems.push(trf!(
+                "{}: falta la URL del servidor.",
+                "{}: server URL missing.",
+                dest.name
+            ));
         } else if config.dest_canvas(dest) == Canvas::Main
             && config.output.encoder.is_hevc()
             && !dest.platform.supports_hevc()
@@ -3160,11 +3787,16 @@ fn relayout_countdown(source: &mut Source, before: &Countdown, after: &Countdown
     if countdown_layout(before) == countdown_layout(after) {
         return false;
     }
-    let Some(new) = compositor::countdown_size(after) else { return false };
+    let Some(new) = compositor::countdown_size(after) else {
+        return false;
+    };
     // Escala actual de la caja respecto a su contenido: se conserva al cambiar el texto.
     let old = compositor::countdown_size(before).unwrap_or(new);
     let scale = (source.w / old.0.max(1.)).min(source.h / old.1.max(1.));
-    let (w, h) = ((new.0 * scale).round().max(1.), (new.1 * scale).round().max(1.));
+    let (w, h) = (
+        (new.0 * scale).round().max(1.),
+        (new.1 * scale).round().max(1.),
+    );
     let (cx, cy) = (source.x + source.w / 2., source.y + source.h / 2.);
     source.set_rect(((cx - w / 2.).round(), (cy - h / 2.).round(), w, h));
     true
@@ -3193,16 +3825,36 @@ impl Dock {
         let theme = cx.theme();
         let actions = h_flex()
             .gap_0p5()
-            .child(tool("scene-add", IconName::Plus, tr("Nueva escena", "New scene")).on_click(on(main, |m, _: &ClickEvent, _, cx| m.add_scene(cx))))
-            .child(tool("scene-dup", IconName::Copy, tr("Duplicar escena", "Duplicate scene")).on_click(on(main, |m, _: &ClickEvent, _, cx| m.duplicate_scene(cx))))
             .child(
-                tool("scene-rename", AppIcon::Pencil.icon(), tr("Renombrar escena", "Rename scene"))
-                    .on_click(on(main, |m, _: &ClickEvent, window, cx| dialogs::rename_scene(m, window, cx))),
+                tool("scene-add", IconName::Plus, tr("Nueva escena", "New scene"))
+                    .on_click(on(main, |m, _: &ClickEvent, _, cx| m.add_scene(cx))),
             )
             .child(
-                tool("scene-del", IconName::Delete, tr("Eliminar escena", "Delete scene"))
-                    .disabled(m.config.scenes.len() <= 1)
-                    .on_click(on(main, |m, _: &ClickEvent, _, cx| m.delete_scene(cx))),
+                tool(
+                    "scene-dup",
+                    IconName::Copy,
+                    tr("Duplicar escena", "Duplicate scene"),
+                )
+                .on_click(on(main, |m, _: &ClickEvent, _, cx| m.duplicate_scene(cx))),
+            )
+            .child(
+                tool(
+                    "scene-rename",
+                    AppIcon::Pencil.icon(),
+                    tr("Renombrar escena", "Rename scene"),
+                )
+                .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                    dialogs::rename_scene(m, window, cx)
+                })),
+            )
+            .child(
+                tool(
+                    "scene-del",
+                    IconName::Delete,
+                    tr("Eliminar escena", "Delete scene"),
+                )
+                .disabled(m.config.scenes.len() <= 1)
+                .on_click(on(main, |m, _: &ClickEvent, _, cx| m.delete_scene(cx))),
             );
         let can_paste = m.has_clip();
         let can_delete = m.config.scenes.len() > 1;
@@ -3218,31 +3870,66 @@ impl Dock {
                 .cursor_pointer()
                 .when(active, |el| el.bg(palette::row_selected()))
                 .when(!active, |el| el.hover(|s| s.bg(palette::row_hover())))
-                .on_click(on(main, move |m, _: &ClickEvent, _, cx| m.focus_scene(id, cx)))
-                .on_mouse_down(MouseButton::Right, on(main, move |m, _: &MouseDownEvent, _, cx| m.focus_scene(id, cx)))
+                .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
+                    m.focus_scene(id, cx)
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    on(main, move |m, _: &MouseDownEvent, _, cx| {
+                        m.focus_scene(id, cx)
+                    }),
+                )
+                .child(div().size(px(6.)).rounded_full().bg(if active {
+                    palette::accent()
+                } else {
+                    theme.border
+                }))
                 .child(
                     div()
-                        .size(px(6.))
-                        .rounded_full()
-                        .bg(if active { palette::accent() } else { theme.border }),
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .child(scene.name.clone()),
                 )
-                .child(div().flex_1().min_w_0().truncate().text_sm().child(scene.name.clone()))
                 .when(self.scene_hints && ix < 9, |el| {
-                    el.child(div().text_xs().text_color(theme.muted_foreground).child(format!("⌘{}", ix + 1)))
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("⌘{}", ix + 1)),
+                    )
                 })
                 .context_menu({
                     let weak = main.downgrade();
                     move |menu, _, _| scene_menu(menu, &weak, id, can_paste, can_delete)
                 })
         });
-        let list = v_flex().size_full().p_1().gap_0p5().overflow_y_scrollbar().children(rows);
-        let body = div().id("scenes-list").size_full().child(list).context_menu({
-            let weak = main.downgrade();
-            move |menu, _, _| {
-                menu.item(menu_item(&weak, tr("Nueva escena", "New scene"), |m, _, cx| m.add_scene(cx)))
-                    .item(menu_item(&weak, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx)).action(Box::new(PasteItem)).disabled(!can_paste))
-            }
-        });
+        let list = v_flex()
+            .size_full()
+            .p_1()
+            .gap_0p5()
+            .overflow_y_scrollbar()
+            .children(rows);
+        let body = div()
+            .id("scenes-list")
+            .size_full()
+            .child(list)
+            .context_menu({
+                let weak = main.downgrade();
+                move |menu, _, _| {
+                    menu.item(menu_item(
+                        &weak,
+                        tr("Nueva escena", "New scene"),
+                        |m, _, cx| m.add_scene(cx),
+                    ))
+                    .item(
+                        menu_item(&weak, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx))
+                            .action(Box::new(PasteItem))
+                            .disabled(!can_paste),
+                    )
+                }
+            });
         panel("Escenas", "Scenes", actions, body, cx)
     }
 
@@ -3251,157 +3938,317 @@ impl Dock {
         let theme = cx.theme();
         let has_selection = m.selected.is_some();
         let weak = main.downgrade();
-        let add = Button::new("source-add").ghost().xsmall().icon(IconName::Plus).tooltip(tr("Añadir fuente", "Add source")).dropdown_menu(
-            move |menu, _, _| {
+        let add = Button::new("source-add")
+            .ghost()
+            .xsmall()
+            .icon(IconName::Plus)
+            .tooltip(tr("Añadir fuente", "Add source"))
+            .dropdown_menu(move |menu, _, _| {
                 let item = |label: &'static str, icon: Icon, kind: dialogs::NewSource| {
                     let weak = weak.clone();
-                    PopupMenuItem::new(label).icon(icon.mr_1()).on_click(move |_, window, cx| {
-                        weak.update(cx, |m, cx| dialogs::add_source(m, kind, window, cx)).ok();
-                    })
+                    PopupMenuItem::new(label)
+                        .icon(icon.mr_1())
+                        .on_click(move |_, window, cx| {
+                            weak.update(cx, |m, cx| dialogs::add_source(m, kind, window, cx))
+                                .ok();
+                        })
                 };
-                menu.item(item(tr("Captura de pantalla", "Screen capture"), AppIcon::Monitor.icon(), dialogs::NewSource::Display))
-                    .item(item(tr("Captura de ventana", "Window capture"), AppIcon::Window.icon(), dialogs::NewSource::Window))
-                    .item(item(tr("Cámara", "Camera"), AppIcon::Camera.icon(), dialogs::NewSource::Camera))
-                    .separator()
-                    .item(item(tr("Imagen", "Image"), AppIcon::Image.icon(), dialogs::NewSource::Image))
-                    .item(item(tr("Vídeo", "Video"), AppIcon::Film.icon(), dialogs::NewSource::Video))
-                    .item(item(tr("Texto", "Text"), AppIcon::Type.icon(), dialogs::NewSource::Text))
-                    .item(item("Color", Icon::new(IconName::Palette), dialogs::NewSource::Color))
-                    .item(item(tr("Cuenta atrás", "Countdown"), AppIcon::Timer.icon(), dialogs::NewSource::Countdown))
-                    .item(item("Chat", AppIcon::MessagesSquare.icon(), dialogs::NewSource::ChatFeed))
-                    .item(item(tr("Chat individual", "Chat message"), AppIcon::MessageSquare.icon(), dialogs::NewSource::Chat))
-                    .item(item(tr("Alertas de Twitch", "Twitch alerts"), super::twitch_glyph(), dialogs::NewSource::TwitchAlerts))
-                    .item(item(tr("Navegador (web)", "Browser (web)"), lucide("globe"), dialogs::NewSource::Browser))
-            },
-        );
+                menu.item(item(
+                    tr("Captura de pantalla", "Screen capture"),
+                    AppIcon::Monitor.icon(),
+                    dialogs::NewSource::Display,
+                ))
+                .item(item(
+                    tr("Captura de ventana", "Window capture"),
+                    AppIcon::Window.icon(),
+                    dialogs::NewSource::Window,
+                ))
+                .item(item(
+                    tr("Cámara", "Camera"),
+                    AppIcon::Camera.icon(),
+                    dialogs::NewSource::Camera,
+                ))
+                .separator()
+                .item(item(
+                    tr("Imagen", "Image"),
+                    AppIcon::Image.icon(),
+                    dialogs::NewSource::Image,
+                ))
+                .item(item(
+                    tr("Vídeo", "Video"),
+                    AppIcon::Film.icon(),
+                    dialogs::NewSource::Video,
+                ))
+                .item(item(
+                    tr("Texto", "Text"),
+                    AppIcon::Type.icon(),
+                    dialogs::NewSource::Text,
+                ))
+                .item(item(
+                    "Color",
+                    Icon::new(IconName::Palette),
+                    dialogs::NewSource::Color,
+                ))
+                .item(item(
+                    tr("Cuenta atrás", "Countdown"),
+                    AppIcon::Timer.icon(),
+                    dialogs::NewSource::Countdown,
+                ))
+                .item(item(
+                    "Chat",
+                    AppIcon::MessagesSquare.icon(),
+                    dialogs::NewSource::ChatFeed,
+                ))
+                .item(item(
+                    tr("Chat individual", "Chat message"),
+                    AppIcon::MessageSquare.icon(),
+                    dialogs::NewSource::Chat,
+                ))
+                .item(item(
+                    tr("Alertas de Twitch", "Twitch alerts"),
+                    super::twitch_glyph(),
+                    dialogs::NewSource::TwitchAlerts,
+                ))
+                .item(item(
+                    tr("Navegador (web)", "Browser (web)"),
+                    lucide("globe"),
+                    dialogs::NewSource::Browser,
+                ))
+            });
         let actions = h_flex()
             .gap_0p5()
             .child(add)
             .child(
-                tool("source-up", IconName::ArrowUp, tr("Traer adelante", "Bring forward"))
-                    .disabled(!has_selection)
-                    .on_click(on(main, |m, _: &ClickEvent, _, cx| m.reorder_selected(1, cx))),
+                tool(
+                    "source-up",
+                    IconName::ArrowUp,
+                    tr("Traer adelante", "Bring forward"),
+                )
+                .disabled(!has_selection)
+                .on_click(on(main, |m, _: &ClickEvent, _, cx| {
+                    m.reorder_selected(1, cx)
+                })),
             )
             .child(
-                tool("source-down", IconName::ArrowDown, tr("Enviar atrás", "Send backward"))
-                    .disabled(!has_selection)
-                    .on_click(on(main, |m, _: &ClickEvent, _, cx| m.reorder_selected(-1, cx))),
+                tool(
+                    "source-down",
+                    IconName::ArrowDown,
+                    tr("Enviar atrás", "Send backward"),
+                )
+                .disabled(!has_selection)
+                .on_click(on(main, |m, _: &ClickEvent, _, cx| {
+                    m.reorder_selected(-1, cx)
+                })),
             )
             .child(
-                tool("source-props", IconName::Settings2, tr("Propiedades", "Properties"))
-                    .disabled(!has_selection)
-                    .on_click(on(main, |m, _: &ClickEvent, window, cx| {
-                        if let Some(id) = m.selected {
-                            dialogs::edit_source(m, id, window, cx);
-                        }
-                    })),
+                tool(
+                    "source-props",
+                    IconName::Settings2,
+                    tr("Propiedades", "Properties"),
+                )
+                .disabled(!has_selection)
+                .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                    if let Some(id) = m.selected {
+                        dialogs::edit_source(m, id, window, cx);
+                    }
+                })),
             )
             .child(
-                tool("source-del", IconName::Delete, tr("Eliminar fuente (⌫)", "Delete source (⌫)"))
-                    .disabled(!has_selection)
-                    .on_click(on(main, |m, _: &ClickEvent, _, cx| m.delete_selected(cx))),
+                tool(
+                    "source-del",
+                    IconName::Delete,
+                    tr("Eliminar fuente (⌫)", "Delete source (⌫)"),
+                )
+                .disabled(!has_selection)
+                .on_click(on(main, |m, _: &ClickEvent, _, cx| m.delete_selected(cx))),
             );
         let can_paste = matches!(m.clipboard, Some(Clip::Source(_)));
         // La lista muestra primero la fuente que queda delante.
         let now = now_ms();
         let editing = m.editing_canvas();
-        let rows = m.config.active_scene().sources.iter().rev().enumerate().map(|(ix, source)| {
-            let id = source.id;
-            let selected = m.selected == Some(id);
-            let visible = source.layout(editing).visible;
-            let dim = if visible { theme.foreground } else { theme.muted_foreground };
-            let countdown = match &source.kind {
-                SourceKind::Countdown(c) => Some((c.is_running(now), c.state == CountdownState::Stopped)),
-                _ => None,
-            };
-            let dragged = DraggedSource { id, row: ix, name: source.name.clone().into(), icon: source_icon(&source.kind) };
-            h_flex()
-                .id(("source", ix))
-                .debug_selector(move || format!("source-row-{ix}"))
-                .h(px(30.))
-                .pl_2()
-                .pr_1()
-                // El hueco de la raya que marca dónde caerá una fuente arrastrada.
-                .py(px(2.))
-                .gap_2()
-                .rounded(theme.radius)
-                .cursor_pointer()
-                .when(selected, |el| el.bg(palette::row_selected()))
-                .when(!selected, |el| el.hover(|s| s.bg(palette::row_hover())))
-                .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-                // Raya arriba si sube (queda delante) y abajo si baja.
-                .drag_over::<DraggedSource>(move |style, dragged, _, _| match dragged.row.cmp(&ix) {
-                    std::cmp::Ordering::Greater => style.border_t_2().pt_0().border_color(palette::accent()),
-                    std::cmp::Ordering::Less => style.border_b_2().pb_0().border_color(palette::accent()),
-                    std::cmp::Ordering::Equal => style,
-                })
-                .on_drop(on(main, move |m, dragged: &DraggedSource, _, cx| m.drop_source(dragged.id, id, cx)))
-                .on_click(on(main, move |m, ev: &ClickEvent, window, cx| {
-                    m.focus_source(id, cx);
-                    if ev.click_count() >= 2 {
-                        dialogs::edit_source(m, id, window, cx);
+        let rows = m
+            .config
+            .active_scene()
+            .sources
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(ix, source)| {
+                let id = source.id;
+                let selected = m.selected == Some(id);
+                let visible = source.layout(editing).visible;
+                let dim = if visible {
+                    theme.foreground
+                } else {
+                    theme.muted_foreground
+                };
+                let countdown = match &source.kind {
+                    SourceKind::Countdown(c) => {
+                        Some((c.is_running(now), c.state == CountdownState::Stopped))
                     }
-                }))
-                .on_mouse_down(MouseButton::Right, on(main, move |m, _: &MouseDownEvent, _, cx| m.focus_source(id, cx)))
-                .child(source_icon(&source.kind).small().text_color(theme.muted_foreground))
-                .child(div().flex_1().min_w_0().truncate().text_sm().text_color(dim).child(source.name.clone()))
-                .when_some(countdown, |el, (running, stopped)| {
-                    el.child(
-                        Button::new(("source-timer", ix))
-                            .ghost()
-                            .xsmall()
-                            .icon(if running { AppIcon::Pause.icon() } else { AppIcon::Play.icon() })
-                            .tooltip(if running { tr("Pausar cuenta atrás", "Pause countdown") } else { tr("Iniciar cuenta atrás", "Start countdown") })
-                            .on_click(on(main, move |m, _: &ClickEvent, _, cx| m.countdown_toggle(id, cx))),
+                    _ => None,
+                };
+                let dragged = DraggedSource {
+                    id,
+                    row: ix,
+                    name: source.name.clone().into(),
+                    icon: source_icon(&source.kind),
+                };
+                h_flex()
+                    .id(("source", ix))
+                    .debug_selector(move || format!("source-row-{ix}"))
+                    .h(px(30.))
+                    .pl_2()
+                    .pr_1()
+                    // El hueco de la raya que marca dónde caerá una fuente arrastrada.
+                    .py(px(2.))
+                    .gap_2()
+                    .rounded(theme.radius)
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(palette::row_selected()))
+                    .when(!selected, |el| el.hover(|s| s.bg(palette::row_hover())))
+                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    // Raya arriba si sube (queda delante) y abajo si baja.
+                    .drag_over::<DraggedSource>(move |style, dragged, _, _| {
+                        match dragged.row.cmp(&ix) {
+                            std::cmp::Ordering::Greater => {
+                                style.border_t_2().pt_0().border_color(palette::accent())
+                            }
+                            std::cmp::Ordering::Less => {
+                                style.border_b_2().pb_0().border_color(palette::accent())
+                            }
+                            std::cmp::Ordering::Equal => style,
+                        }
+                    })
+                    .on_drop(on(main, move |m, dragged: &DraggedSource, _, cx| {
+                        m.drop_source(dragged.id, id, cx)
+                    }))
+                    .on_click(on(main, move |m, ev: &ClickEvent, window, cx| {
+                        m.focus_source(id, cx);
+                        if ev.click_count() >= 2 {
+                            dialogs::edit_source(m, id, window, cx);
+                        }
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        on(main, move |m, _: &MouseDownEvent, _, cx| {
+                            m.focus_source(id, cx)
+                        }),
                     )
-                    // Siempre presente (deshabilitado si está parada) para que los
-                    // botones de la fila no se desplacen al pulsar play.
                     .child(
-                        Button::new(("source-timer-reset", ix))
+                        source_icon(&source.kind)
+                            .small()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(dim)
+                            .child(source.name.clone()),
+                    )
+                    .when_some(countdown, |el, (running, stopped)| {
+                        el.child(
+                            Button::new(("source-timer", ix))
+                                .ghost()
+                                .xsmall()
+                                .icon(if running {
+                                    AppIcon::Pause.icon()
+                                } else {
+                                    AppIcon::Play.icon()
+                                })
+                                .tooltip(if running {
+                                    tr("Pausar cuenta atrás", "Pause countdown")
+                                } else {
+                                    tr("Iniciar cuenta atrás", "Start countdown")
+                                })
+                                .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
+                                    m.countdown_toggle(id, cx)
+                                })),
+                        )
+                        // Siempre presente (deshabilitado si está parada) para que los
+                        // botones de la fila no se desplacen al pulsar play.
+                        .child(
+                            Button::new(("source-timer-reset", ix))
+                                .ghost()
+                                .xsmall()
+                                .icon(AppIcon::RotateCcw.icon())
+                                .tooltip(tr("Reiniciar cuenta atrás", "Reset countdown"))
+                                .disabled(stopped)
+                                .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
+                                    m.countdown_reset(id, cx)
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new(("source-lock", ix))
                             .ghost()
                             .xsmall()
-                            .icon(AppIcon::RotateCcw.icon())
-                            .tooltip(tr("Reiniciar cuenta atrás", "Reset countdown"))
-                            .disabled(stopped)
-                            .on_click(on(main, move |m, _: &ClickEvent, _, cx| m.countdown_reset(id, cx))),
+                            .icon(if source.locked {
+                                AppIcon::Lock.icon()
+                            } else {
+                                AppIcon::Unlock.icon()
+                            })
+                            .tooltip(if source.locked {
+                                tr("Desbloquear", "Unlock")
+                            } else {
+                                tr("Bloquear posición", "Lock position")
+                            })
+                            .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
+                                m.change_source(id, cx, |s| {
+                                    s.locked = !s.locked;
+                                    true
+                                })
+                            })),
                     )
-                })
-                .child(
-                    Button::new(("source-lock", ix))
-                        .ghost()
-                        .xsmall()
-                        .icon(if source.locked { AppIcon::Lock.icon() } else { AppIcon::Unlock.icon() })
-                        .tooltip(if source.locked { tr("Desbloquear", "Unlock") } else { tr("Bloquear posición", "Lock position") })
-                        .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
-                            m.change_source(id, cx, |s| {
-                                s.locked = !s.locked;
-                                true
+                    .child(
+                        Button::new(("source-eye", ix))
+                            .ghost()
+                            .xsmall()
+                            .icon(if visible {
+                                IconName::Eye
+                            } else {
+                                IconName::EyeOff
                             })
-                        })),
-                )
-                .child(
-                    Button::new(("source-eye", ix))
-                        .ghost()
-                        .xsmall()
-                        .icon(if visible { IconName::Eye } else { IconName::EyeOff })
-                        .tooltip(if visible { tr("Ocultar", "Hide") } else { tr("Mostrar", "Show") })
-                        .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
-                            m.change_source_view(id, cx, |s| {
-                                s.visible = !s.visible;
-                                true
+                            .tooltip(if visible {
+                                tr("Ocultar", "Hide")
+                            } else {
+                                tr("Mostrar", "Show")
                             })
-                        })),
-                )
-                .context_menu({
-                    let weak = main.downgrade();
-                    move |menu, _, _| source_menu(menu, &weak, id, can_paste)
-                })
-        });
-        let list = v_flex().size_full().p_1().gap_0p5().overflow_y_scrollbar().children(rows);
-        let body = div().id("sources-list").size_full().child(list).context_menu({
-            let weak = main.downgrade();
-            move |menu, _, _| menu.item(menu_item(&weak, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx)).action(Box::new(PasteItem)).disabled(!can_paste))
-        });
+                            .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
+                                m.change_source_view(id, cx, |s| {
+                                    s.visible = !s.visible;
+                                    true
+                                })
+                            })),
+                    )
+                    .context_menu({
+                        let weak = main.downgrade();
+                        move |menu, _, _| source_menu(menu, &weak, id, can_paste)
+                    })
+            });
+        let list = v_flex()
+            .size_full()
+            .p_1()
+            .gap_0p5()
+            .overflow_y_scrollbar()
+            .children(rows);
+        let body = div()
+            .id("sources-list")
+            .size_full()
+            .child(list)
+            .context_menu({
+                let weak = main.downgrade();
+                move |menu, _, _| {
+                    menu.item(
+                        menu_item(&weak, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx))
+                            .action(Box::new(PasteItem))
+                            .disabled(!can_paste),
+                    )
+                }
+            });
         panel("Fuentes", "Sources", actions, body, cx)
     }
 
@@ -3409,15 +4256,22 @@ impl Dock {
     fn meter_scale(db: f32, alpha: f32) -> Div {
         let segments = meters::segments(db);
         let last = segments.len().saturating_sub(1);
-        h_flex().size_full().children(segments.into_iter().enumerate().map(|(i, (width, from, to))| {
-            div()
-                .h_full()
-                .w(relative(width))
-                .flex_none()
-                .when(i == 0, |d| d.rounded_l_full())
-                .when(i == last, |d| d.rounded_r_full())
-                .bg(meters::segment_fill(from.opacity(alpha), to.opacity(alpha)))
-        }))
+        h_flex()
+            .size_full()
+            .children(
+                segments
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (width, from, to))| {
+                        div()
+                            .h_full()
+                            .w(relative(width))
+                            .flex_none()
+                            .when(i == 0, |d| d.rounded_l_full())
+                            .when(i == last, |d| d.rounded_r_full())
+                            .bg(meters::segment_fill(from.opacity(alpha), to.opacity(alpha)))
+                    }),
+            )
     }
 
     /// Par de barras L/R (huecos `slot` y `slot + 1` de `meter_slots`). Activas,
@@ -3429,19 +4283,27 @@ impl Dock {
         let theme = cx.theme();
         let bar = |slot: usize| {
             let slots = self.meter_slots.clone();
-            let track = div().relative().h(px(4.)).w_full().rounded_full().bg(theme.muted).overflow_hidden();
-            track.when(active, |track| track.child(Self::meter_scale(0., 0.2))).child(
-                canvas(
-                    move |bounds, window, _| {
-                        slots.borrow_mut()[slot] = Some((bounds, window.content_mask().bounds));
-                    },
-                    |_, _, _, _| {},
+            let track = div()
+                .relative()
+                .h(px(4.))
+                .w_full()
+                .rounded_full()
+                .bg(theme.muted)
+                .overflow_hidden();
+            track
+                .when(active, |track| track.child(Self::meter_scale(0., 0.2)))
+                .child(
+                    canvas(
+                        move |bounds, window, _| {
+                            slots.borrow_mut()[slot] = Some((bounds, window.content_mask().bounds));
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
                 )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
         };
         v_flex().gap(px(3.)).child(bar(slot)).child(bar(slot + 1))
     }
@@ -3468,18 +4330,26 @@ impl Dock {
                 // Usa la caché refrescada cada segundo en segundo plano para no bloquear
                 // el hilo de la UI en CoreAudio al abrir el menú.
                 let (mics, default, current) = weak
-                    .read_with(cx, |m, _| (m.mics.clone(), m.default_mic.clone(), m.config.audio.mic_device.clone()))
+                    .read_with(cx, |m, _| {
+                        (
+                            m.mics.clone(),
+                            m.default_mic.clone(),
+                            m.config.audio.mic_device.clone(),
+                        )
+                    })
                     .unwrap_or_default();
                 for (label, id) in settings::mic_choices(&mics, default.as_ref(), &current) {
                     let weak = weak.clone();
                     let checked = id == current;
-                    menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, _, cx| {
-                        weak.update(cx, |m, cx| {
-                            m.config.audio.mic_device = id.clone();
-                            m.audio_changed(cx);
-                        })
-                        .ok();
-                    }));
+                    menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(
+                        move |_, _, cx| {
+                            weak.update(cx, |m, cx| {
+                                m.config.audio.mic_device = id.clone();
+                                m.audio_changed(cx);
+                            })
+                            .ok();
+                        },
+                    ));
                 }
                 menu
             })
@@ -3503,7 +4373,11 @@ impl Dock {
                        icons: (Icon, Icon),
                        toggle: fn(&mut MainView),
                        enable: fn(&mut MainView)| {
-            let db = if volume <= 0.001 { "-∞ dB".to_string() } else { format!("{:+.1} dB", 20. * volume.log10()) };
+            let db = if volume <= 0.001 {
+                "-∞ dB".to_string()
+            } else {
+                format!("{:+.1} dB", 20. * volume.log10())
+            };
             let state = if !enabled {
                 tr("desactivado", "disabled")
             } else if live {
@@ -3584,7 +4458,11 @@ impl Dock {
                 "mute-mic",
                 tr("Micrófono", "Microphone"),
                 // El selector sólo existe para localizar el desplegable en los tests de clic.
-                h_flex().min_w_0().debug_selector(|| "mixer-mic-device".into()).child(self.mic_device_menu(m)).into_any_element(),
+                h_flex()
+                    .min_w_0()
+                    .debug_selector(|| "mixer-mic-device".into())
+                    .child(self.mic_device_menu(m))
+                    .into_any_element(),
                 audio.mic_enabled,
                 audio.mic_muted,
                 audio.mic_volume,
@@ -3627,28 +4505,50 @@ impl Dock {
                     .gap_1p5()
                     .px_3()
                     .py_2()
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(tr("Salida (máster)", "Output (master)")))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(tr("Salida (máster)", "Output (master)")),
+                    )
                     .child(self.meter(4, true, cx)),
             );
         panel("Mezclador de audio", "Audio mixer", div(), body, cx)
     }
 
-    fn destination_row(&self, ix: usize, dest: &Destination, m: &MainView, cx: &App) -> Stateful<Div> {
+    fn destination_row(
+        &self,
+        ix: usize,
+        dest: &Destination,
+        m: &MainView,
+        cx: &App,
+    ) -> Stateful<Div> {
         let main = &self.main;
         let theme = cx.theme();
         let id = dest.id;
         let stat = m.dest_stats(id);
         // Una señal vertical sigue siéndolo aunque el lienzo esté apagado (se enciende con ella).
-        let canvas = if dest.needs_vertical() { Canvas::Vertical } else { m.config.dest_canvas(dest) };
+        let canvas = if dest.needs_vertical() {
+            Canvas::Vertical
+        } else {
+            m.config.dest_canvas(dest)
+        };
         // Twitch con Enhanced Broadcasting lleva sus propios codificadores.
         let enhanced = dest.uses_enhanced(&m.config);
-        let enhanced_state = if enhanced && m.stats.streaming { m.stats.enhanced.clone() } else { None };
+        let enhanced_state = if enhanced && m.stats.streaming {
+            m.stats.enhanced.clone()
+        } else {
+            None
+        };
         let hevc_unsupported = !enhanced
             && canvas == Canvas::Main
             && m.config.output.encoder.is_hevc()
             && !dest.platform.supports_hevc();
-        let over_bitrate = !enhanced && m.config.canvas_bitrate(canvas) > dest.platform.max_bitrate_kbps();
-        let (status, status_color, detail): (String, Hsla, Option<String>) = match stat.and_then(|s| Some((s, s.state.clone()?))) {
+        let over_bitrate =
+            !enhanced && m.config.canvas_bitrate(canvas) > dest.platform.max_bitrate_kbps();
+        let (status, status_color, detail): (String, Hsla, Option<String>) = match stat
+            .and_then(|s| Some((s, s.state.clone()?)))
+        {
             Some((s, DestState::Live)) => {
                 let dropped = if s.dropped_frames > 0 {
                     trf!(" · {} perdidos", " · {} dropped", s.dropped_frames)
@@ -3656,8 +4556,11 @@ impl Dock {
                     String::new()
                 };
                 // En modo prueba Twitch recibe la emisión pero no la publica.
-                let on_air =
-                    if dest.test_mode() { tr("Prueba (no público)", "Test (not public)") } else { tr("En vivo", "Live") };
+                let on_air = if dest.test_mode() {
+                    tr("Prueba (no público)", "Test (not public)")
+                } else {
+                    tr("En vivo", "Live")
+                };
                 let live = format!("{on_air} · {} kbps{dropped}", s.kbps);
                 match enhanced_state {
                     Some(EnhancedState::Active { summary, warning }) => (
@@ -3679,23 +4582,48 @@ impl Dock {
                     _ => (live, palette::ok(), None),
                 }
             }
-            Some((_, DestState::Connecting)) if enhanced_state == Some(EnhancedState::Preparing) => {
-                (tr("Pidiendo calidades a Twitch…", "Asking Twitch for qualities…").into(), palette::warn(), None)
+            Some((_, DestState::Connecting))
+                if enhanced_state == Some(EnhancedState::Preparing) =>
+            {
+                (
+                    tr(
+                        "Pidiendo calidades a Twitch…",
+                        "Asking Twitch for qualities…",
+                    )
+                    .into(),
+                    palette::warn(),
+                    None,
+                )
             }
-            Some((_, DestState::Connecting)) => (tr("Conectando…", "Connecting…").into(), palette::warn(), None),
+            Some((_, DestState::Connecting)) => (
+                tr("Conectando…", "Connecting…").into(),
+                palette::warn(),
+                None,
+            ),
             Some((_, DestState::Reconnecting { attempt, error })) => (
-                trf!("Reconectando (intento {attempt})", "Reconnecting (attempt {attempt})"),
+                trf!(
+                    "Reconectando (intento {attempt})",
+                    "Reconnecting (attempt {attempt})"
+                ),
                 palette::warn(),
                 Some(error),
             ),
             Some((_, DestState::Failed(error))) => ("Error".into(), palette::live(), Some(error)),
-            Some((_, DestState::Stopped)) => (tr("Detenido", "Stopped").into(), theme.muted_foreground, None),
-            None if !dest.is_configured() => {
-                (tr("Falta la clave de emisión", "Stream key missing").into(), theme.muted_foreground, None)
-            }
-            None if hevc_unsupported && dest.enabled => {
-                (tr("No admite HEVC: usa H.264", "No HEVC support: use H.264").into(), palette::warn(), None)
-            }
+            Some((_, DestState::Stopped)) => (
+                tr("Detenido", "Stopped").into(),
+                theme.muted_foreground,
+                None,
+            ),
+            None if !dest.is_configured() => (
+                tr("Falta la clave de emisión", "Stream key missing").into(),
+                theme.muted_foreground,
+                None,
+            ),
+            None if hevc_unsupported && dest.enabled => (
+                tr("No admite HEVC: usa H.264", "No HEVC support: use H.264").into(),
+                palette::warn(),
+                None,
+            ),
             None if over_bitrate && dest.enabled => (
                 trf!(
                     "Listo · el directo irá a {} kbps",
@@ -3705,16 +4633,27 @@ impl Dock {
                 palette::warn(),
                 None,
             ),
-            None if dest.test_mode() && dest.enabled => {
-                (tr("Listo · modo prueba", "Ready · test mode").into(), palette::warn(), None)
-            }
+            None if dest.test_mode() && dest.enabled => (
+                tr("Listo · modo prueba", "Ready · test mode").into(),
+                palette::warn(),
+                None,
+            ),
             None if enhanced && dest.enabled => (
-                tr("Listo · Enhanced Broadcasting", "Ready · Enhanced Broadcasting").into(),
+                tr(
+                    "Listo · Enhanced Broadcasting",
+                    "Ready · Enhanced Broadcasting",
+                )
+                .into(),
                 theme.muted_foreground,
                 None,
             ),
             None => (
-                if dest.enabled { tr("Listo", "Ready") } else { tr("Desactivado", "Disabled") }.into(),
+                if dest.enabled {
+                    tr("Listo", "Ready")
+                } else {
+                    tr("Desactivado", "Disabled")
+                }
+                .into(),
                 theme.muted_foreground,
                 None,
             ),
@@ -3760,14 +4699,22 @@ impl Dock {
                                         )
                                     }),
                             )
-                            .child(div().text_xs().truncate().text_color(status_color).child(status)),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .truncate()
+                                    .text_color(status_color)
+                                    .child(status),
+                            ),
                     ),
             )
             .child(
                 Switch::new(("dest-switch", ix))
                     .small()
                     .checked(dest.enabled)
-                    .on_change(on(main, move |m, on: &bool, window, cx| m.set_destination_enabled(id, *on, window, cx))),
+                    .on_change(on(main, move |m, on: &bool, window, cx| {
+                        m.set_destination_enabled(id, *on, window, cx)
+                    })),
             )
     }
 
@@ -3775,17 +4722,47 @@ impl Dock {
         let main = &self.main;
         let actions = h_flex()
             .child(
-                tool("dest-pages", lucide("globe"), tr("Abrir las páginas de los destinos activos", "Open the pages of the active destinations"))
-                    .disabled(m.live_pages(cx).is_empty())
-                    .on_click(on(main, |m, _: &ClickEvent, window, cx| m.open_live_pages(window, cx))),
+                tool(
+                    "dest-pages",
+                    lucide("globe"),
+                    tr(
+                        "Abrir las páginas de los destinos activos",
+                        "Open the pages of the active destinations",
+                    ),
+                )
+                .disabled(m.live_pages(cx).is_empty())
+                .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                    m.open_live_pages(window, cx)
+                })),
             )
             .child(
-                tool("dest-config", IconName::Settings2, tr("Configurar destinos", "Set up destinations"))
-                    .on_click(on(main, |m, _: &ClickEvent, window, cx| settings::open(m, window, cx))),
+                tool(
+                    "dest-config",
+                    IconName::Settings2,
+                    tr("Configurar destinos", "Set up destinations"),
+                )
+                .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                    settings::open(m, window, cx)
+                })),
             );
-        let rows: Vec<_> =
-            m.config.destinations.iter().enumerate().map(|(ix, d)| self.destination_row(ix, d, m, cx)).collect();
-        panel("Destinos", "Destinations", actions, v_flex().size_full().p_1().overflow_y_scrollbar().children(rows), cx)
+        let rows: Vec<_> = m
+            .config
+            .destinations
+            .iter()
+            .enumerate()
+            .map(|(ix, d)| self.destination_row(ix, d, m, cx))
+            .collect();
+        panel(
+            "Destinos",
+            "Destinations",
+            actions,
+            v_flex()
+                .size_full()
+                .p_1()
+                .overflow_y_scrollbar()
+                .children(rows),
+            cx,
+        )
     }
 
     /// `hold`: fracción rellena del botón de emisión, que se mantiene pulsado.
@@ -3794,25 +4771,56 @@ impl Dock {
         let theme = cx.theme();
         let streaming = m.stats.streaming;
         let recording = m.stats.recording;
-        let active = m.config.destinations.iter().filter(|d| d.enabled && d.is_configured()).count();
+        let active = m
+            .config
+            .destinations
+            .iter()
+            .filter(|d| d.enabled && d.is_configured())
+            .count();
         let stream = hold_button(
             "toggle-stream",
-            if streaming { Icon::new(IconName::Square) } else { AppIcon::Radio.icon() },
-            if streaming { tr("Detener transmisión", "Stop streaming") } else { tr("Iniciar transmisión", "Start streaming") },
-            if streaming { palette::live() } else { palette::accent() },
+            if streaming {
+                Icon::new(IconName::Square)
+            } else {
+                AppIcon::Radio.icon()
+            },
+            if streaming {
+                tr("Detener transmisión", "Stop streaming")
+            } else {
+                tr("Iniciar transmisión", "Start streaming")
+            },
+            if streaming {
+                palette::live()
+            } else {
+                palette::accent()
+            },
             hold,
             dock,
         );
         // Parar una grabación no necesita confirmación: se detiene al hacer clic.
         let record = Button::new("toggle-record")
             .w_full()
-            .icon(if recording { Icon::new(IconName::Square) } else { AppIcon::Record.icon() })
-            .label(if recording { tr("Detener grabación", "Stop recording") } else { tr("Iniciar grabación", "Start recording") })
+            .icon(if recording {
+                Icon::new(IconName::Square)
+            } else {
+                AppIcon::Record.icon()
+            })
+            .label(if recording {
+                tr("Detener grabación", "Stop recording")
+            } else {
+                tr("Iniciar grabación", "Start recording")
+            })
             .map(|b| if recording { b.danger() } else { b.outline() })
-            .on_click(on(main, |m, _: &ClickEvent, window, cx| m.toggle_record(window, cx)));
+            .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                m.toggle_record(window, cx)
+            }));
         let summary = format!(
             "{} · {} kbps · AAC {} kbps",
-            if m.config.output.encoder.is_hevc() { "HEVC" } else { "H.264" },
+            if m.config.output.encoder.is_hevc() {
+                "HEVC"
+            } else {
+                "H.264"
+            },
             m.config.output.video_bitrate_kbps,
             m.config.output.audio_bitrate_kbps
         );
@@ -3829,16 +4837,22 @@ impl Dock {
             .icon(AppIcon::Blend.icon())
             .label(transition_label)
             .dropdown_caret(true)
-            .tooltip(tr("Transición al cambiar de escena", "Transition between scenes"))
+            .tooltip(tr(
+                "Transición al cambiar de escena",
+                "Transition between scenes",
+            ))
             .dropdown_menu(move |mut menu, _, _| {
                 menu = menu.label(tr("Transición", "Transition"));
                 for kind in TransitionKind::ALL {
                     let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(kind.label()).checked(kind == transition.kind).on_click(
-                        move |_, _, cx| {
-                            weak.update(cx, |m, cx| m.set_transition(Some(kind), None, cx)).ok();
-                        },
-                    ));
+                    menu = menu.item(
+                        PopupMenuItem::new(kind.label())
+                            .checked(kind == transition.kind)
+                            .on_click(move |_, _, cx| {
+                                weak.update(cx, |m, cx| m.set_transition(Some(kind), None, cx))
+                                    .ok();
+                            }),
+                    );
                 }
                 menu = menu.separator().label(tr("Duración", "Duration"));
                 for ms in TRANSITION_DURATIONS {
@@ -3847,7 +4861,8 @@ impl Dock {
                         .checked(ms == transition.duration_ms)
                         .disabled(transition.kind == TransitionKind::Cut)
                         .on_click(move |_, _, cx| {
-                            weak.update(cx, |m, cx| m.set_transition(None, Some(ms), cx)).ok();
+                            weak.update(cx, |m, cx| m.set_transition(None, Some(ms), cx))
+                                .ok();
                         });
                     menu = menu.item(item);
                 }
@@ -3858,19 +4873,37 @@ impl Dock {
             .p_3()
             .gap_2()
             // El selector sólo existe para localizar el botón en los tests de clic.
-            .child(div().w_full().debug_selector(|| "toggle-stream".into()).child(stream))
+            .child(
+                div()
+                    .w_full()
+                    .debug_selector(|| "toggle-stream".into())
+                    .child(stream),
+            )
             .child(
                 div()
                     .w_full()
                     .text_center()
                     .text_xs()
-                    .text_color(if self.hold_hint || active == 0 { palette::warn() } else { theme.muted_foreground })
+                    .text_color(if self.hold_hint || active == 0 {
+                        palette::warn()
+                    } else {
+                        theme.muted_foreground
+                    })
                     .child(match active {
-                        _ if self.hold_hint && streaming => tr("Mantén pulsado para detener", "Hold to stop").to_string(),
-                        _ if self.hold_hint => tr("Mantén pulsado para iniciar", "Hold to start").to_string(),
+                        _ if self.hold_hint && streaming => {
+                            tr("Mantén pulsado para detener", "Hold to stop").to_string()
+                        }
+                        _ if self.hold_hint => {
+                            tr("Mantén pulsado para iniciar", "Hold to start").to_string()
+                        }
                         0 => tr("Ningún destino activo", "No active destinations").to_string(),
-                        1 => tr("Emitirás a 1 destino", "You'll stream to 1 destination").to_string(),
-                        n => trf!("Emitirás a {n} destinos a la vez", "You'll stream to {n} destinations at once"),
+                        1 => {
+                            tr("Emitirás a 1 destino", "You'll stream to 1 destination").to_string()
+                        }
+                        n => trf!(
+                            "Emitirás a {n} destinos a la vez",
+                            "You'll stream to {n} destinations at once"
+                        ),
                     }),
             )
             .when(streaming, |body| {
@@ -3883,21 +4916,46 @@ impl Dock {
                         "Retoma el directo desde un fotograma clave y realinea el audio",
                         "Restarts the stream from a keyframe and realigns the audio",
                     ))
-                    .disabled(!m.stats.dests.iter().any(|d| d.state == Some(DestState::Live)))
+                    .disabled(
+                        !m.stats
+                            .dests
+                            .iter()
+                            .any(|d| d.state == Some(DestState::Live)),
+                    )
                     .on_click(on(main, |m, _: &ClickEvent, window, cx| {
                         let message = if m.engine.resync_stream() {
                             tr("Resincronización solicitada", "Resync requested")
                         } else {
-                            tr("Esperando a que se conecte un destino", "Waiting for a destination to connect")
+                            tr(
+                                "Esperando a que se conecte un destino",
+                                "Waiting for a destination to connect",
+                            )
                         };
                         window.push_notification(Notification::info(message), cx);
                     }));
-                body.child(div().w_full().debug_selector(|| "resync-stream".into()).child(resync))
+                body.child(
+                    div()
+                        .w_full()
+                        .debug_selector(|| "resync-stream".into())
+                        .child(resync),
+                )
             })
             .child(record)
-            .child(div().w_full().debug_selector(|| "transition".into()).child(transition_menu))
+            .child(
+                div()
+                    .w_full()
+                    .debug_selector(|| "transition".into())
+                    .child(transition_menu),
+            )
             .child(div().flex_1())
-            .child(div().w_full().text_center().text_xs().text_color(theme.muted_foreground).child(summary))
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(summary),
+            )
             .child(
                 Button::new("controls-settings")
                     .ghost()
@@ -3905,13 +4963,14 @@ impl Dock {
                     .w_full()
                     .icon(IconName::Settings)
                     .label(tr("Ajustes", "Settings"))
-                    .on_click(on(main, |m, _: &ClickEvent, window, cx| settings::open(m, window, cx))),
+                    .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                        settings::open(m, window, cx)
+                    })),
             )
             // Si la columna es demasiado estrecha y el texto ocupa más líneas, se desplaza en vez de recortarse.
             .overflow_y_scrollbar();
         panel("Controles", "Controls", div(), body, cx)
     }
-
 }
 
 /// Botón que hay que mantener pulsado `HOLD_TO_TOGGLE` (iniciar y detener la
@@ -3930,11 +4989,13 @@ fn hold_button(
         let dock = dock.clone();
         move |_: &MouseDownEvent, window: &mut Window, cx: &mut App| {
             window.prevent_default();
-            dock.update(cx, |dock, cx| dock.press_stream(window, cx)).ok();
+            dock.update(cx, |dock, cx| dock.press_stream(window, cx))
+                .ok();
         }
     };
     let release = move |window: &mut Window, cx: &mut App| {
-        dock.update(cx, |dock, cx| dock.release_stream(window, cx)).ok();
+        dock.update(cx, |dock, cx| dock.release_stream(window, cx))
+            .ok();
     };
     let (on_up, on_up_out, on_leave) = (release.clone(), release.clone(), release);
     div()
@@ -3975,7 +5036,9 @@ fn hold_button(
         )
         .on_mouse_down(MouseButton::Left, press)
         .on_mouse_up(MouseButton::Left, move |_, window, cx| on_up(window, cx))
-        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| on_up_out(window, cx))
+        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
+            on_up_out(window, cx)
+        })
         .on_hover(move |hovered, window, cx| {
             if !hovered {
                 on_leave(window, cx);
@@ -3990,20 +5053,34 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
     let s = &m.stats;
     let dropped: u64 = s.dests.iter().map(|d| d.dropped_frames).sum();
     let total: u64 = s.dests.iter().map(|d| d.total_frames).sum();
-    let dropped_pct = if total > 0 { dropped as f64 * 100. / total as f64 } else { 0. };
+    let dropped_pct = if total > 0 {
+        dropped as f64 * 100. / total as f64
+    } else {
+        0.
+    };
     // Desglose por destino para el tooltip.
     let dropped_detail = s
         .dests
         .iter()
         .filter_map(|d| {
             let name = &m.config.destinations.iter().find(|c| c.id == d.id)?.name;
-            let pct = if d.total_frames > 0 { d.dropped_frames as f64 * 100. / d.total_frames as f64 } else { 0. };
-            Some(format!("{name}: {} / {} ({pct:.1} %)", d.dropped_frames, d.total_frames))
+            let pct = if d.total_frames > 0 {
+                d.dropped_frames as f64 * 100. / d.total_frames as f64
+            } else {
+                0.
+            };
+            Some(format!(
+                "{name}: {} / {} ({pct:.1} %)",
+                d.dropped_frames, d.total_frames
+            ))
         })
-        .chain(
-            (s.frames_lagged > 0)
-                .then(|| trf!("Por retraso de renderizado: {}", "Due to render lag: {}", s.frames_lagged)),
-        )
+        .chain((s.frames_lagged > 0).then(|| {
+            trf!(
+                "Por retraso de renderizado: {}",
+                "Due to render lag: {}",
+                s.frames_lagged
+            )
+        }))
         .collect::<Vec<_>>()
         .join("\n");
     fn item(icon: Option<Icon>, text: impl IntoElement, color: Hsla) -> Div {
@@ -4027,15 +5104,27 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
         .border_color(theme.border)
         .bg(theme.title_bar)
         .child(if s.streaming {
-            item(Some(AppIcon::Radio.icon()), trf!("EN VIVO {}", "LIVE {}", format_clock(s.stream_secs)), palette::live())
+            item(
+                Some(AppIcon::Radio.icon()),
+                trf!("EN VIVO {}", "LIVE {}", format_clock(s.stream_secs)),
+                palette::live(),
+            )
         } else {
-            item(Some(AppIcon::Radio.icon()), tr("Sin emisión", "Not streaming"), muted)
+            item(
+                Some(AppIcon::Radio.icon()),
+                tr("Sin emisión", "Not streaming"),
+                muted,
+            )
         })
         .when(s.recording, |el| {
             el.child(item(
                 Some(AppIcon::Record.icon()),
                 steady(
-                    format!("REC {} · {}", format_clock(s.record_secs), format_bytes(s.record_bytes)),
+                    format!(
+                        "REC {} · {}",
+                        format_clock(s.record_secs),
+                        format_bytes(s.record_bytes)
+                    ),
                     "REC 00:00:00 · 000.0 MB",
                 ),
                 palette::live(),
@@ -4044,7 +5133,11 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
         .when(s.frames_failed > 0, |el| {
             el.child(item(
                 Some(Icon::new(IconName::TriangleAlert)),
-                trf!("Codificador: {} frames fallidos", "Encoder: {} failed frames", s.frames_failed),
+                trf!(
+                    "Codificador: {} frames fallidos",
+                    "Encoder: {} failed frames",
+                    s.frames_failed
+                ),
                 palette::warn(),
             ))
         })
@@ -4071,19 +5164,34 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
                     .text_color(theme.foreground)
                     .child(Icon::new(IconName::Eye).xsmall().text_color(muted))
                     .when_some(viewers.twitch, |el, n| el.child(count(Platform::Twitch, n)))
-                    .when_some(viewers.youtube, |el, n| el.child(count(Platform::YouTube, n)))
+                    .when_some(viewers.youtube, |el, n| {
+                        el.child(count(Platform::YouTube, n))
+                    })
                     .tooltip(move |window, cx| {
                         let total = viewers.twitch.unwrap_or(0) + viewers.youtube.unwrap_or(0);
-                        Tooltip::new(trf!("Espectadores en directo: {}", "Live viewers: {}", format_count(total)))
-                            .build(window, cx)
+                        Tooltip::new(trf!(
+                            "Espectadores en directo: {}",
+                            "Live viewers: {}",
+                            format_count(total)
+                        ))
+                        .build(window, cx)
                     }),
             )
         })
         .children(s.bitrates.iter().filter(|b| b.current < b.target).map(|b| {
-            let canvas = if m.config.vertical.enabled { format!(" ({})", b.canvas.label().to_lowercase()) } else { String::new() };
+            let canvas = if m.config.vertical.enabled {
+                format!(" ({})", b.canvas.label().to_lowercase())
+            } else {
+                String::new()
+            };
             item(
                 Some(Icon::new(IconName::Network)),
-                trf!("Bitrate reducido{canvas}: {} / {} kbps", "Reduced bitrate{canvas}: {} / {} kbps", b.current, b.target),
+                trf!(
+                    "Bitrate reducido{canvas}: {} / {} kbps",
+                    "Reduced bitrate{canvas}: {} / {} kbps",
+                    b.current,
+                    b.target
+                ),
                 palette::warn(),
             )
         }))
@@ -4097,23 +5205,44 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
                             "Fotogramas perdidos: {dropped} ({dropped_pct:.1} %)",
                             "Dropped frames: {dropped} ({dropped_pct:.1} %)"
                         ),
-                        tr("Fotogramas perdidos: 000 (0.0 %)", "Dropped frames: 000 (0.0 %)"),
+                        tr(
+                            "Fotogramas perdidos: 000 (0.0 %)",
+                            "Dropped frames: 000 (0.0 %)",
+                        ),
                     ),
-                    if dropped_pct >= 5. { palette::live() } else { palette::warn() },
+                    if dropped_pct >= 5. {
+                        palette::live()
+                    } else {
+                        palette::warn()
+                    },
                 )
                 .id("dropped-frames")
                 .when(!dropped_detail.is_empty(), |el| {
-                    el.tooltip(move |window, cx| Tooltip::new(dropped_detail.clone()).build(window, cx))
+                    el.tooltip(move |window, cx| {
+                        Tooltip::new(dropped_detail.clone()).build(window, cx)
+                    })
                 }),
             )
         })
         .when(s.streaming, |el| {
-            el.child(item(Some(Icon::new(IconName::Network)), steady(format!("{} kbps", s.total_kbps), "00000 kbps"), muted))
+            el.child(item(
+                Some(Icon::new(IconName::Network)),
+                steady(format!("{} kbps", s.total_kbps), "00000 kbps"),
+                muted,
+            ))
         })
         .child(fps_status(main, cx))
         .child(super::gpu::status_item(main, cx))
-        .child(item(Some(Icon::new(IconName::Cpu)), steady(format!("{:.1} %", s.cpu_percent), "000.0 %"), muted))
-        .child(item(Some(Icon::new(IconName::MemoryStick)), steady(format!("{:.0} MB", s.mem_mb), "0000 MB"), muted))
+        .child(item(
+            Some(Icon::new(IconName::Cpu)),
+            steady(format!("{:.1} %", s.cpu_percent), "000.0 %"),
+            muted,
+        ))
+        .child(item(
+            Some(Icon::new(IconName::MemoryStick)),
+            steady(format!("{:.0} MB", s.mem_mb), "0000 MB"),
+            muted,
+        ))
 }
 
 /// Fps de la barra de estado: los que da el render y, al hacer clic, un menú
@@ -4136,7 +5265,11 @@ fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
             video.fps
         )
     } else {
-        trf!("Lienzo a {} fps. Haz clic para cambiarlos.", "Canvas at {} fps. Click to change it.", video.fps)
+        trf!(
+            "Lienzo a {} fps. Haz clic para cambiarlos.",
+            "Canvas at {} fps. Click to change it.",
+            video.fps
+        )
     };
     let weak = main.downgrade();
     let button = Button::new("fps-status")
@@ -4167,11 +5300,14 @@ fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
             }
             let weak = weak.clone();
             menu.separator().item(
-                PopupMenuItem::new(tr("Preview en modo ahorro (30 fps)", "Eco preview (30 fps)")).checked(video.eco_preview).on_click(
-                    move |_, _, cx| {
-                        weak.update(cx, |m, cx| m.toggle_eco_preview(cx)).ok();
-                    },
-                ),
+                PopupMenuItem::new(tr(
+                    "Preview en modo ahorro (30 fps)",
+                    "Eco preview (30 fps)",
+                ))
+                .checked(video.eco_preview)
+                .on_click(move |_, _, cx| {
+                    weak.update(cx, |m, cx| m.toggle_eco_preview(cx)).ok();
+                }),
             )
         });
     // El selector sólo existe para localizar el botón en los tests de clic.
@@ -4204,7 +5340,8 @@ impl Render for Dock {
                         .with_state(&self.columns)
                         .with_handle_appearance(divider_handle())
                         .children(self.panels.iter().enumerate().map(|(ix, panel)| {
-                            let view = AnyView::from(panel.clone()).cached(StyleRefinement::default().size_full());
+                            let view = AnyView::from(panel.clone())
+                                .cached(StyleRefinement::default().size_full());
                             column(ix, widths[ix], v_flex().size_full().child(view))
                         })),
                 ),
@@ -4215,23 +5352,44 @@ impl Render for Dock {
 /// Pinta el nivel de cada vúmetro sobre su pista (ver `MeterSlots`), igual que
 /// lo haría el panel: la escala de color hasta el nivel si el canal está
 /// activo y una barra gris si no. `active`: micro, sistema y máster.
-fn paint_meter_levels(window: &mut Window, slots: &[Option<(Bounds<Pixels>, Bounds<Pixels>)>; 6], db: [f32; 6], active: [bool; 3], gray: Hsla) {
+fn paint_meter_levels(
+    window: &mut Window,
+    slots: &[Option<(Bounds<Pixels>, Bounds<Pixels>)>; 6],
+    db: [f32; 6],
+    active: [bool; 3],
+    gray: Hsla,
+) {
     // `rounded_full`: radio de la mitad del lado menor.
     let quad = |bounds: Bounds<Pixels>, background: Background, left: bool, right: bool| {
         let r = bounds.size.width.min(bounds.size.height) / 2.;
-        let (l, r) = (if left { r } else { px(0.) }, if right { r } else { px(0.) });
-        fill(bounds, background).corner_radii(Corners { top_left: l, bottom_left: l, top_right: r, bottom_right: r })
+        let (l, r) = (
+            if left { r } else { px(0.) },
+            if right { r } else { px(0.) },
+        );
+        fill(bounds, background).corner_radii(Corners {
+            top_left: l,
+            bottom_left: l,
+            top_right: r,
+            bottom_right: r,
+        })
     };
     for (ix, slot) in slots.iter().enumerate() {
-        let Some((track, visible)) = *slot else { continue };
+        let Some((track, visible)) = *slot else {
+            continue;
+        };
         let width = f32::from(track.size.width);
         // La pista recorta su contenido (`overflow_hidden`), igual que la zona visible del panel.
-        let mask = ContentMask { bounds: track.intersect(&visible) };
+        let mask = ContentMask {
+            bounds: track.intersect(&visible),
+        };
         window.with_content_mask(Some(mask), |window| {
             if !active[ix / 2] {
                 let w = width * meters::fraction(db[ix]);
                 if w > 0. {
-                    let bounds = Bounds { origin: track.origin, size: size(px(w), track.size.height) };
+                    let bounds = Bounds {
+                        origin: track.origin,
+                        size: size(px(w), track.size.height),
+                    };
                     window.paint_quad(quad(bounds, gray.into(), true, true));
                 }
                 return;
@@ -4241,8 +5399,16 @@ fn paint_meter_levels(window: &mut Window, slots: &[Option<(Bounds<Pixels>, Boun
             let mut x = track.origin.x;
             for (i, (fraction, from, to)) in segments.into_iter().enumerate() {
                 let w = px(width * fraction);
-                let bounds = Bounds { origin: point(x, track.origin.y), size: size(w, track.size.height) };
-                window.paint_quad(quad(bounds, meters::segment_fill(from, to), i == 0, i == last));
+                let bounds = Bounds {
+                    origin: point(x, track.origin.y),
+                    size: size(w, track.size.height),
+                };
+                window.paint_quad(quad(
+                    bounds,
+                    meters::segment_fill(from, to),
+                    i == 0,
+                    i == last,
+                ));
                 x += w;
             }
         });
@@ -4259,9 +5425,15 @@ impl Devices {
     /// Bloqueante (hasta ~3 s): llamar en segundo plano.
     pub fn load(kind: dialogs::NewSource) -> Self {
         if kind == dialogs::NewSource::Camera {
-            Self { shareable: ShareableContent::default(), cameras: devices::list_cameras() }
+            Self {
+                shareable: ShareableContent::default(),
+                cameras: devices::list_cameras(),
+            }
         } else {
-            Self { shareable: devices::list_shareable(), cameras: Vec::new() }
+            Self {
+                shareable: devices::list_shareable(),
+                cameras: Vec::new(),
+            }
         }
     }
 }

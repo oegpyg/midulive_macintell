@@ -30,7 +30,10 @@ fn scene_eq(a: &Scene, b: &Scene) -> bool {
     a.id == b.id
         && a.name == b.name
         && a.sources.len() == b.sources.len()
-        && a.sources.iter().zip(&b.sources).all(|(x, y)| source_eq(x, y))
+        && a.sources
+            .iter()
+            .zip(&b.sources)
+            .all(|(x, y)| source_eq(x, y))
 }
 
 fn scenes_eq(a: &[Rc<Scene>], b: &[Scene]) -> bool {
@@ -40,10 +43,14 @@ fn scenes_eq(a: &[Rc<Scene>], b: &[Scene]) -> bool {
 /// Conserva en `next` el estado de reproducción actual de las cuentas atrás.
 pub fn keep_countdown_state(next: &mut [Scene], current: &[Scene]) {
     let state_of = |id: u64| -> Option<CountdownState> {
-        current.iter().flat_map(|s| &s.sources).find(|s| s.id == id).and_then(|s| match &s.kind {
-            SourceKind::Countdown(c) => Some(c.state),
-            _ => None,
-        })
+        current
+            .iter()
+            .flat_map(|s| &s.sources)
+            .find(|s| s.id == id)
+            .and_then(|s| match &s.kind {
+                SourceKind::Countdown(c) => Some(c.state),
+                _ => None,
+            })
     };
     for source in next.iter_mut().flat_map(|s| &mut s.sources) {
         let id = source.id;
@@ -75,17 +82,25 @@ struct Snapshot {
 
 impl Snapshot {
     fn capture(scenes: &[Scene], active_scene: u64, previous: &[Rc<Scene>]) -> Self {
-        let scenes = scenes.iter().enumerate().map(|(i, scene)| {
-            match previous.get(i) {
+        let scenes = scenes
+            .iter()
+            .enumerate()
+            .map(|(i, scene)| match previous.get(i) {
                 Some(old) if old.as_ref() == scene => old.clone(),
                 _ => Rc::new(scene.clone()),
-            }
-        }).collect();
-        Self { scenes, active_scene }
+            })
+            .collect();
+        Self {
+            scenes,
+            active_scene,
+        }
     }
 
     fn restore(&self) -> Step {
-        Step { scenes: self.scenes.iter().map(|s| s.as_ref().clone()).collect(), active_scene: self.active_scene }
+        Step {
+            scenes: self.scenes.iter().map(|s| s.as_ref().clone()).collect(),
+            active_scene: self.active_scene,
+        }
     }
 }
 
@@ -134,7 +149,11 @@ impl History {
             self.base.active_scene = active_scene;
             return;
         }
-        let change = if merge { classify(&self.base.scenes, scenes) } else { Change::Other };
+        let change = if merge {
+            classify(&self.base.scenes, scenes)
+        } else {
+            Change::Other
+        };
         let merged = merge && self.merges_with_last(change, now);
         let next = Snapshot::capture(scenes, active_scene, &self.base.scenes);
         let previous = std::mem::replace(&mut self.base, next);
@@ -143,7 +162,11 @@ impl History {
             if self.undo.len() > MAX_STEPS {
                 self.undo.pop_front();
             }
-        } else if self.undo.back().is_some_and(|top| scenes_eq(&top.scenes, scenes)) {
+        } else if self
+            .undo
+            .back()
+            .is_some_and(|top| scenes_eq(&top.scenes, scenes))
+        {
             // Las ediciones fundidas se anularon entre sí (mostrar y ocultar, p. ej.).
             self.undo.pop_back();
         }
@@ -158,12 +181,24 @@ impl History {
     }
 
     fn merges_with_last(&self, change: Change, now: Instant) -> bool {
-        let Change::ModifiedSource { scene, source } = change else { return false };
+        let Change::ModifiedSource { scene, source } = change else {
+            return false;
+        };
         match self.last {
-            Some((Change::ModifiedSource { scene: s, source: x }, at)) => {
-                (s, x) == (scene, source) && now.saturating_duration_since(at) <= MERGE_WINDOW
-            }
-            Some((Change::AddedSource { scene: s, source: x }, at)) => {
+            Some((
+                Change::ModifiedSource {
+                    scene: s,
+                    source: x,
+                },
+                at,
+            )) => (s, x) == (scene, source) && now.saturating_duration_since(at) <= MERGE_WINDOW,
+            Some((
+                Change::AddedSource {
+                    scene: s,
+                    source: x,
+                },
+                at,
+            )) => {
                 (s, x) == (scene, source) && now.saturating_duration_since(at) <= FOLLOW_UP_WINDOW
             }
             _ => false,
@@ -174,10 +209,16 @@ impl History {
     /// para lo que no es una edición del usuario, como el id que macOS da a una
     /// pantalla. `fix` devuelve si ha cambiado la fuente.
     pub fn patch(&mut self, fix: impl Fn(&mut Source) -> bool) {
-        let snapshots = std::iter::once(&mut self.base).chain(self.undo.iter_mut()).chain(self.redo.iter_mut());
+        let snapshots = std::iter::once(&mut self.base)
+            .chain(self.undo.iter_mut())
+            .chain(self.redo.iter_mut());
         for scene in snapshots.flat_map(|s| s.scenes.iter_mut()) {
             let mut copy = scene.as_ref().clone();
-            if copy.sources.iter_mut().fold(false, |changed, source| fix(source) | changed) {
+            if copy
+                .sources
+                .iter_mut()
+                .fold(false, |changed, source| fix(source) | changed)
+            {
                 *scene = Rc::new(copy);
             }
         }
@@ -205,21 +246,40 @@ fn classify(old: &[Rc<Scene>], new: &[Scene]) -> Change {
         return Change::Other;
     }
     let mut changed = old.iter().zip(new).filter(|(a, b)| !scene_eq(a, b));
-    let (Some((a, b)), None) = (changed.next(), changed.next()) else { return Change::Other };
+    let (Some((a, b)), None) = (changed.next(), changed.next()) else {
+        return Change::Other;
+    };
     if a.name != b.name {
         return Change::Other;
     }
     let scene = b.id;
     let n = a.sources.len();
-    if b.sources.len() == n + 1 && a.sources.iter().zip(&b.sources).all(|(x, y)| source_eq(x, y)) {
-        return Change::AddedSource { scene, source: b.sources[n].id };
+    if b.sources.len() == n + 1
+        && a.sources
+            .iter()
+            .zip(&b.sources)
+            .all(|(x, y)| source_eq(x, y))
+    {
+        return Change::AddedSource {
+            scene,
+            source: b.sources[n].id,
+        };
     }
-    if a.sources.len() != b.sources.len() || a.sources.iter().zip(&b.sources).any(|(x, y)| x.id != y.id) {
+    if a.sources.len() != b.sources.len()
+        || a.sources.iter().zip(&b.sources).any(|(x, y)| x.id != y.id)
+    {
         return Change::Other;
     }
-    let mut touched = a.sources.iter().zip(&b.sources).filter(|(x, y)| !source_eq(x, y));
+    let mut touched = a
+        .sources
+        .iter()
+        .zip(&b.sources)
+        .filter(|(x, y)| !source_eq(x, y));
     match (touched.next(), touched.next()) {
-        (Some((_, y)), None) => Change::ModifiedSource { scene, source: y.id },
+        (Some((_, y)), None) => Change::ModifiedSource {
+            scene,
+            source: y.id,
+        },
         _ => Change::Other,
     }
 }
@@ -235,22 +295,41 @@ pub fn focus_after(
     let exists = |id: u64| next.iter().any(|s| s.id == id);
     let changed = next
         .iter()
-        .find(|s| !prev.iter().find(|p| p.id == s.id).is_some_and(|p| scene_eq(p, s)))
+        .find(|s| {
+            !prev
+                .iter()
+                .find(|p| p.id == s.id)
+                .is_some_and(|p| scene_eq(p, s))
+        })
         .map(|s| s.id);
-    let Some(first_id) = next.first().map(|s| s.id) else { return (current.0, None) };
+    let Some(first_id) = next.first().map(|s| s.id) else {
+        return (current.0, None);
+    };
     let active = changed
         .or(exists(current.0).then_some(current.0))
         .or(exists(step_active).then_some(step_active))
         .unwrap_or(first_id);
-    let Some(scene) = next.iter().find(|s| s.id == active) else { return (active, None) };
-    let Some(before) = prev.iter().find(|s| s.id == active) else { return (active, None) };
+    let Some(scene) = next.iter().find(|s| s.id == active) else {
+        return (active, None);
+    };
+    let Some(before) = prev.iter().find(|s| s.id == active) else {
+        return (active, None);
+    };
     let touched = scene
         .sources
         .iter()
         .rev()
-        .find(|src| !before.sources.iter().find(|p| p.id == src.id).is_some_and(|p| source_eq(p, src)))
+        .find(|src| {
+            !before
+                .sources
+                .iter()
+                .find(|p| p.id == src.id)
+                .is_some_and(|p| source_eq(p, src))
+        })
         .map(|s| s.id);
-    let kept = current.1.filter(|id| scene.sources.iter().any(|s| s.id == *id));
+    let kept = current
+        .1
+        .filter(|id| scene.sources.iter().any(|s| s.id == *id));
     (active, touched.or(kept))
 }
 
@@ -310,7 +389,10 @@ mod tests {
         };
         h.patch(fix);
         let fixed = |mut scenes: Vec<Scene>| {
-            scenes.iter_mut().flat_map(|s| &mut s.sources).for_each(|s| s.name = "Arreglada".into());
+            scenes
+                .iter_mut()
+                .flat_map(|s| &mut s.sources)
+                .for_each(|s| s.name = "Arreglada".into());
             scenes
         };
         assert_eq!(h.redo().unwrap().scenes, fixed(s2.clone()));
@@ -338,15 +420,40 @@ mod tests {
         let t = Instant::now();
         let mut h = History::new(&[scene(1, &[(10, 0.), (11, 0.)])], 1);
         h.record_at(&[scene(1, &[(10, 1.), (11, 0.)])], 1, true, t);
-        h.record_at(&[scene(1, &[(10, 2.), (11, 0.)])], 1, true, t + Duration::from_millis(300));
-        h.record_at(&[scene(1, &[(10, 3.), (11, 0.)])], 1, true, t + Duration::from_millis(600));
+        h.record_at(
+            &[scene(1, &[(10, 2.), (11, 0.)])],
+            1,
+            true,
+            t + Duration::from_millis(300),
+        );
+        h.record_at(
+            &[scene(1, &[(10, 3.), (11, 0.)])],
+            1,
+            true,
+            t + Duration::from_millis(600),
+        );
         assert_eq!(h.undo.len(), 1, "tres empujones seguidos son un paso");
         // Otra fuente, o pasado el intervalo, es un paso nuevo.
-        h.record_at(&[scene(1, &[(10, 3.), (11, 5.)])], 1, true, t + Duration::from_millis(700));
-        h.record_at(&[scene(1, &[(10, 3.), (11, 6.)])], 1, true, t + Duration::from_secs(5));
+        h.record_at(
+            &[scene(1, &[(10, 3.), (11, 5.)])],
+            1,
+            true,
+            t + Duration::from_millis(700),
+        );
+        h.record_at(
+            &[scene(1, &[(10, 3.), (11, 6.)])],
+            1,
+            true,
+            t + Duration::from_secs(5),
+        );
         assert_eq!(h.undo.len(), 3);
         // Un arrastre (sin fusión) nunca se funde.
-        h.record_at(&[scene(1, &[(10, 3.), (11, 9.)])], 1, false, t + Duration::from_millis(5100));
+        h.record_at(
+            &[scene(1, &[(10, 3.), (11, 9.)])],
+            1,
+            false,
+            t + Duration::from_millis(5100),
+        );
         assert_eq!(h.undo.len(), 4);
     }
 
@@ -365,10 +472,20 @@ mod tests {
         let t = Instant::now();
         let mut h = History::new(&[scene(1, &[])], 1);
         h.record_at(&[scene(1, &[(10, 0.)])], 1, true, t);
-        h.record_at(&[scene(1, &[(10, 9.)])], 1, true, t + Duration::from_millis(1));
+        h.record_at(
+            &[scene(1, &[(10, 9.)])],
+            1,
+            true,
+            t + Duration::from_millis(1),
+        );
         assert_eq!(h.undo.len(), 1);
         // Pero una edición posterior a la creación es otro paso.
-        h.record_at(&[scene(1, &[(10, 12.)])], 1, true, t + Duration::from_secs(1));
+        h.record_at(
+            &[scene(1, &[(10, 12.)])],
+            1,
+            true,
+            t + Duration::from_secs(1),
+        );
         assert_eq!(h.undo.len(), 2);
     }
 
@@ -376,8 +493,15 @@ mod tests {
     fn countdown_playback_is_not_an_edit() {
         let with_state = |state: CountdownState, size: f32| {
             let mut s = scene(1, &[]);
-            let style = crate::config::CountdownStyle { size, ..Default::default() };
-            let countdown = crate::config::Countdown { state, style, ..Default::default() };
+            let style = crate::config::CountdownStyle {
+                size,
+                ..Default::default()
+            };
+            let countdown = crate::config::Countdown {
+                state,
+                style,
+                ..Default::default()
+            };
             let mut source = Source::new("Cuenta", SourceKind::Countdown(countdown), (1920, 1080));
             source.id = 10;
             s.sources.push(source);

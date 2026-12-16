@@ -40,15 +40,18 @@ thread_local! {
 
 impl Measured {
     pub fn new(inner: impl Into<AnyView>) -> Self {
-        Self { inner: inner.into(), height: Rc::default() }
+        Self {
+            inner: inner.into(),
+            height: Rc::default(),
+        }
     }
 
     /// El elemento que se pone en el diálogo: cacheado en cuanto se conoce su alto.
     pub fn element(view: &Entity<Self>, cx: &App) -> AnyElement {
         match view.read(cx).height.get() {
-            Some(height) => {
-                AnyView::from(view.clone()).cached(StyleRefinement::default().w_full().h(height)).into_any_element()
-            }
+            Some(height) => AnyView::from(view.clone())
+                .cached(StyleRefinement::default().w_full().h(height))
+                .into_any_element(),
             // El primer frame se pinta sin caché para medirlo.
             None => view.clone().into_any_element(),
         }

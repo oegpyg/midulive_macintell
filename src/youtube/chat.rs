@@ -62,7 +62,11 @@ impl Quota {
     fn new(now: Instant) -> Self {
         // El saldo inicial y el resto de llamadas salen de la misma cuota.
         let per_hour = (DAILY_QUOTA - BURST_UNITS) / COVER_HOURS - OVERHEAD_PER_HOUR;
-        Self { units: BURST_UNITS, at: now, per_sec: per_hour / 3600.0 }
+        Self {
+            units: BURST_UNITS,
+            at: now,
+            per_sec: per_hour / 3600.0,
+        }
     }
 
     fn refill(&mut self, now: Instant) {
@@ -95,7 +99,9 @@ const SECONDARY_FAST: Duration = Duration::from_secs(8);
 pub enum Status {
     /// Sin directo activo en el canal.
     Waiting,
-    Live { title: String },
+    Live {
+        title: String,
+    },
     Error(String),
 }
 
@@ -159,17 +165,34 @@ pub fn connect(client: Arc<Client>, events: async_channel::Sender<Event>) -> Cha
     let (outgoing, rx) = crossbeam_channel::bounded(32);
     let stop = Arc::new(AtomicBool::new(false));
     let look_now = Arc::new(AtomicBool::new(false));
-    let handle = ChatHandle { outgoing, stop: stop.clone(), look_now: look_now.clone() };
+    let handle = ChatHandle {
+        outgoing,
+        stop: stop.clone(),
+        look_now: look_now.clone(),
+    };
     let report = events.clone();
     let spawned = std::thread::Builder::new()
         .name("youtube-chat".into())
         .spawn(move || {
             let quota = Quota::new(Instant::now());
-            Poller { client, events, outgoing: rx, stop, look_now, seen: Seen::default(), errored: false, quota }.run()
+            Poller {
+                client,
+                events,
+                outgoing: rx,
+                stop,
+                look_now,
+                seen: Seen::default(),
+                errored: false,
+                quota,
+            }
+            .run()
         });
     if let Err(e) = spawned {
         log::error!("Chat de YouTube: no se pudo crear su hilo: {e}");
-        let _ = report.try_send(Event::Status(Status::Error(trf!("sin hilo para el chat: {e}", "could not start the chat thread: {e}"))));
+        let _ = report.try_send(Event::Status(Status::Error(trf!(
+            "sin hilo para el chat: {e}",
+            "could not start the chat thread: {e}"
+        ))));
     }
     handle
 }
@@ -251,7 +274,12 @@ impl Poller {
         self.wait_inner(duration, live_chat_ids, true)
     }
 
-    fn wait_inner(&mut self, duration: Duration, live_chat_ids: &[String], honor_nudge: bool) -> Wait {
+    fn wait_inner(
+        &mut self,
+        duration: Duration,
+        live_chat_ids: &[String],
+        honor_nudge: bool,
+    ) -> Wait {
         let until = Instant::now() + duration;
         loop {
             if self.stopped() {
@@ -280,7 +308,13 @@ impl Poller {
     /// Envía a todos los chats; el mensaje propio se muestra una sola vez.
     fn send(&mut self, live_chat_ids: &[String], text: &str) {
         if live_chat_ids.is_empty() {
-            self.emit(Event::SendFailed(tr("No hay ningún directo activo en YouTube", "There is no active stream on YouTube").into()));
+            self.emit(Event::SendFailed(
+                tr(
+                    "No hay ningún directo activo en YouTube",
+                    "There is no active stream on YouTube",
+                )
+                .into(),
+            ));
             return;
         }
         let mut shown = false;
@@ -343,7 +377,11 @@ impl Poller {
                     self.emit(Event::Status(Status::Waiting));
                     waiting_reported = true;
                 }
-                let every = if waiting_since.elapsed() < FIND_IDLE_AFTER { FIND_EVERY } else { FIND_IDLE };
+                let every = if waiting_since.elapsed() < FIND_IDLE_AFTER {
+                    FIND_EVERY
+                } else {
+                    FIND_IDLE
+                };
                 match self.wait(every, &[]) {
                     Wait::Stop => return,
                     Wait::Nudged => waiting_since = Instant::now(),
@@ -375,16 +413,26 @@ impl Poller {
             }
             if viewers_at.is_none_or(|t| t.elapsed() >= VIEWERS_EVERY) {
                 viewers_at = Some(Instant::now());
-                let ids: Vec<&str> = chats.iter().map(|c| c.broadcast.id.as_str()).filter(|id| !id.is_empty()).collect();
+                let ids: Vec<&str> = chats
+                    .iter()
+                    .map(|c| c.broadcast.id.as_str())
+                    .filter(|id| !id.is_empty())
+                    .collect();
                 if !ids.is_empty() {
                     self.quota.spend(1.0, Instant::now());
                     match self.client.concurrent_viewers(&ids) {
                         Ok(viewers) => self.emit(Event::Viewers(viewers)),
-                        Err(e) => log::warn!("YouTube: no se pudieron leer los espectadores: {e:#}"),
+                        Err(e) => {
+                            log::warn!("YouTube: no se pudieron leer los espectadores: {e:#}")
+                        }
                     }
                 }
             }
-            let refind = if following_since.elapsed() < REFIND_WINDOW { REFIND_EVERY } else { REFIND_LATER };
+            let refind = if following_since.elapsed() < REFIND_WINDOW {
+                REFIND_EVERY
+            } else {
+                REFIND_LATER
+            };
             if found_at.elapsed() >= refind {
                 found_at = Instant::now();
                 self.quota.spend(1.0, found_at);
@@ -437,9 +485,19 @@ impl Poller {
                 self.emit_status(&chats);
                 viewers_at = None;
             }
-            let next = chats.iter().map(|c| c.next).min().unwrap_or_else(Instant::now);
-            let ids: Vec<String> = chats.iter().map(|c| c.broadcast.live_chat_id.clone()).collect();
-            if matches!(self.wait(next.saturating_duration_since(Instant::now()), &ids), Wait::Stop) {
+            let next = chats
+                .iter()
+                .map(|c| c.next)
+                .min()
+                .unwrap_or_else(Instant::now);
+            let ids: Vec<String> = chats
+                .iter()
+                .map(|c| c.broadcast.live_chat_id.clone())
+                .collect();
+            if matches!(
+                self.wait(next.saturating_duration_since(Instant::now()), &ids),
+                Wait::Stop
+            ) {
                 return false;
             }
         }
@@ -447,11 +505,17 @@ impl Poller {
 
     /// Lee la página siguiente de un chat y programa el próximo sondeo.
     fn poll(&mut self, chat: &mut Followed) -> Poll {
-        let page = match self.client.chat_messages(&chat.broadcast.live_chat_id, chat.page_token.as_deref()) {
+        let page = match self
+            .client
+            .chat_messages(&chat.broadcast.live_chat_id, chat.page_token.as_deref())
+        {
             Ok(page) => page,
             Err(e) => {
                 // El chat terminó o desapareció.
-                if matches!(api::api_reason(&e), Some("liveChatEnded" | "liveChatNotFound" | "liveChatDisabled")) {
+                if matches!(
+                    api::api_reason(&e),
+                    Some("liveChatEnded" | "liveChatNotFound" | "liveChatDisabled")
+                ) {
                     return Poll::Ended;
                 }
                 if !self.handle_error(&e) {
@@ -461,7 +525,11 @@ impl Poller {
                 return Poll::Continue;
             }
         };
-        let skip = if chat.first { page.items.len().saturating_sub(HISTORY) } else { 0 };
+        let skip = if chat.first {
+            page.items.len().saturating_sub(HISTORY)
+        } else {
+            0
+        };
         chat.first = false;
         let mut fresh = 0;
         for item in page.items.iter().skip(skip) {
@@ -474,14 +542,28 @@ impl Poller {
             }
         }
         if page.offline {
-            self.emit(Event::Notice(tr("El directo de YouTube ha terminado", "The YouTube stream has ended").into()));
+            self.emit(Event::Notice(
+                tr(
+                    "El directo de YouTube ha terminado",
+                    "The YouTube stream has ended",
+                )
+                .into(),
+            ));
             return Poll::Ended;
         }
         chat.page_token = page.next_page_token.or(chat.page_token.take());
         // Rápido si hay conversación; si no, cada vez más despacio hasta SLOW.
-        chat.interval = if fresh > 0 { chat.fast } else { (chat.interval * 3 / 2).min(SLOW) };
+        chat.interval = if fresh > 0 {
+            chat.fast
+        } else {
+            (chat.interval * 3 / 2).min(SLOW)
+        };
         chat.next = Instant::now() + chat.interval.max(page.polling_interval);
-        if std::mem::take(&mut self.errored) { Poll::Recovered } else { Poll::Continue }
+        if std::mem::take(&mut self.errored) {
+            Poll::Recovered
+        } else {
+            Poll::Continue
+        }
     }
 
     fn emit_status(&self, chats: &[Followed]) {
@@ -489,7 +571,12 @@ impl Poller {
         let title = match chats.len() {
             1 => first.broadcast.title.clone(),
             2 => trf!("{} (+1 directo)", "{} (+1 stream)", first.broadcast.title),
-            n => trf!("{} (+{} directos)", "{} (+{} streams)", first.broadcast.title, n - 1),
+            n => trf!(
+                "{} (+{} directos)",
+                "{} (+{} streams)",
+                first.broadcast.title,
+                n - 1
+            ),
         };
         self.emit(Event::Status(Status::Live { title }));
     }
@@ -499,11 +586,25 @@ impl Poller {
 fn add_chats(chats: &mut Vec<Followed>, broadcasts: Vec<api::Broadcast>) -> bool {
     let mut added = false;
     for broadcast in broadcasts {
-        if chats.iter().any(|c| c.broadcast.live_chat_id == broadcast.live_chat_id) {
+        if chats
+            .iter()
+            .any(|c| c.broadcast.live_chat_id == broadcast.live_chat_id)
+        {
             continue;
         }
-        let fast = if chats.is_empty() { FAST } else { SECONDARY_FAST };
-        chats.push(Followed { broadcast, page_token: None, first: true, fast, interval: fast, next: Instant::now() });
+        let fast = if chats.is_empty() {
+            FAST
+        } else {
+            SECONDARY_FAST
+        };
+        chats.push(Followed {
+            broadcast,
+            page_token: None,
+            first: true,
+            fast,
+            interval: fast,
+            next: Instant::now(),
+        });
         added = true;
     }
     added
@@ -519,7 +620,12 @@ pub fn parse_item(item: &Value) -> Option<Event> {
     let author = &item["authorDetails"];
     let name = text(&author["displayName"]);
     let display = text(&snippet["displayMessage"]);
-    let paid = |details: &Value| Some((text(&details["amountDisplayString"]), details["tier"].as_u64().unwrap_or(1)));
+    let paid = |details: &Value| {
+        Some((
+            text(&details["amountDisplayString"]),
+            details["tier"].as_u64().unwrap_or(1),
+        ))
+    };
     let message = |text: String, paid: Option<(String, u64)>| {
         let (amount, tier) = paid.unzip();
         Event::Message(Message {
@@ -538,7 +644,10 @@ pub fn parse_item(item: &Value) -> Option<Event> {
     };
     match snippet["type"].as_str()? {
         "textMessageEvent" => {
-            let body = snippet["textMessageDetails"]["messageText"].as_str().map(str::to_string).unwrap_or(display);
+            let body = snippet["textMessageDetails"]["messageText"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or(display);
             Some(message(body, None))
         }
         "superChatEvent" => {
@@ -552,7 +661,11 @@ pub fn parse_item(item: &Value) -> Option<Event> {
         }
         "memberMilestoneChatEvent" => {
             let comment = text(&snippet["memberMilestoneChatDetails"]["userComment"]);
-            if comment.is_empty() { Some(Event::Notice(format!("{name}: {display}"))) } else { Some(message(comment, None)) }
+            if comment.is_empty() {
+                Some(Event::Notice(format!("{name}: {display}")))
+            } else {
+                Some(message(comment, None))
+            }
         }
         "newSponsorEvent" | "membershipGiftingEvent" | "giftMembershipReceivedEvent" => {
             (!display.is_empty()).then(|| Event::Notice(format!("{name}: {display}")))
@@ -561,7 +674,13 @@ pub fn parse_item(item: &Value) -> Option<Event> {
             let banned = text(&snippet["userBannedDetails"]["bannedUserDetails"]["channelId"]);
             (!banned.is_empty()).then_some(Event::Banned(banned))
         }
-        "chatEndedEvent" => Some(Event::Notice(tr("El chat de YouTube ha terminado", "The YouTube chat has ended").into())),
+        "chatEndedEvent" => Some(Event::Notice(
+            tr(
+                "El chat de YouTube ha terminado",
+                "The YouTube chat has ended",
+            )
+            .into(),
+        )),
         _ => None,
     }
 }
@@ -593,9 +712,15 @@ mod tests {
             spent += READ_COST;
         }
         let total = spent + BURST_UNITS + OVERHEAD_PER_HOUR * COVER_HOURS;
-        assert!(total <= DAILY_QUOTA * 1.005, "{total} unidades en {COVER_HOURS} h");
+        assert!(
+            total <= DAILY_QUOTA * 1.005,
+            "{total} unidades en {COVER_HOURS} h"
+        );
         let gap = READ_COST / quota.per_sec;
-        assert!((11.0..14.0).contains(&gap), "una lectura cada {gap:.1} s sin saldo");
+        assert!(
+            (11.0..14.0).contains(&gap),
+            "una lectura cada {gap:.1} s sin saldo"
+        );
     }
 
     fn author(owner: bool) -> Value {
@@ -607,29 +732,49 @@ mod tests {
     fn parses_messages() {
         let item = json!({ "id": "m1", "snippet": { "type": "textMessageEvent", "displayMessage": "hola",
             "textMessageDetails": { "messageText": "hola" } }, "authorDetails": author(true) });
-        let Some(Event::Message(m)) = parse_item(&item) else { panic!() };
-        assert_eq!((m.id.as_str(), m.text.as_str(), m.owner, m.member), ("m1", "hola", true, true));
+        let Some(Event::Message(m)) = parse_item(&item) else {
+            panic!()
+        };
+        assert_eq!(
+            (m.id.as_str(), m.text.as_str(), m.owner, m.member),
+            ("m1", "hola", true, true)
+        );
 
         let item = json!({ "id": "m2", "snippet": { "type": "superChatEvent", "displayMessage": "",
             "superChatDetails": { "amountDisplayString": "5,00 €", "userComment": "¡Gracias!", "tier": 3 } }, "authorDetails": author(false) });
-        let Some(Event::Message(m)) = parse_item(&item) else { panic!() };
-        assert_eq!((m.amount.as_deref(), m.tier, m.text.as_str()), (Some("5,00 €"), 3, "¡Gracias!"));
+        let Some(Event::Message(m)) = parse_item(&item) else {
+            panic!()
+        };
+        assert_eq!(
+            (m.amount.as_deref(), m.tier, m.text.as_str()),
+            (Some("5,00 €"), 3, "¡Gracias!")
+        );
 
         let item = json!({ "snippet": { "type": "userBannedEvent", "userBannedDetails": { "bannedUserDetails": { "channelId": "UCtroll" } } },
             "authorDetails": author(true) });
         assert_eq!(parse_item(&item), Some(Event::Banned("UCtroll".into())));
-        assert_eq!(parse_item(&json!({ "snippet": { "type": "tombstone" } })), None);
+        assert_eq!(
+            parse_item(&json!({ "snippet": { "type": "tombstone" } })),
+            None
+        );
     }
 
     #[test]
     fn follows_every_broadcast_once() {
-        let broadcast = |id: &str| api::Broadcast { id: id.into(), title: id.into(), live_chat_id: format!("chat-{id}") };
+        let broadcast = |id: &str| api::Broadcast {
+            id: id.into(),
+            title: id.into(),
+            live_chat_id: format!("chat-{id}"),
+        };
         let mut chats = Vec::new();
         assert!(add_chats(&mut chats, vec![broadcast("h")]));
         // El vertical aparece más tarde; el horizontal ya se seguía.
         assert!(add_chats(&mut chats, vec![broadcast("h"), broadcast("v")]));
         assert!(!add_chats(&mut chats, vec![broadcast("v")]));
-        let followed: Vec<_> = chats.iter().map(|c| (c.broadcast.id.as_str(), c.fast)).collect();
+        let followed: Vec<_> = chats
+            .iter()
+            .map(|c| (c.broadcast.id.as_str(), c.fast))
+            .collect();
         assert_eq!(followed, [("h", FAST), ("v", SECONDARY_FAST)]);
     }
 

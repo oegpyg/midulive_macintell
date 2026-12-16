@@ -2,25 +2,25 @@
 
 mod about;
 mod accounts;
+mod chat;
 mod clipboard;
 mod dialogs;
 mod gpu;
 mod history;
+mod live_panel;
 mod main_view;
 mod measured;
 mod meters;
-mod settings;
-mod chat;
-mod live_panel;
-mod twitch;
-mod update;
-mod youtube;
 #[cfg(test)]
 mod mouse_tests;
+mod settings;
 #[cfg(test)]
 mod test_support;
+mod twitch;
 #[cfg(test)]
 mod ui_tests;
+mod update;
+mod youtube;
 
 use crate::config::{Config, Platform};
 use crate::i18n::tr;
@@ -35,9 +35,33 @@ use std::rc::Rc;
 actions!(
     midulive,
     [
-        Quit, ShowAbout, OpenSettings, ToggleStream, ToggleRecord, DeleteSelected, NudgeLeft, NudgeRight, NudgeUp, NudgeDown,
-        Scene1, Scene2, Scene3, Scene4, Scene5, Scene6, Scene7, Scene8, Scene9, Undo, Redo, CopyItem, PasteItem,
-        ToggleChatPanel, ChatZoomIn, ChatZoomOut, CheckForUpdates
+        Quit,
+        ShowAbout,
+        OpenSettings,
+        ToggleStream,
+        ToggleRecord,
+        DeleteSelected,
+        NudgeLeft,
+        NudgeRight,
+        NudgeUp,
+        NudgeDown,
+        Scene1,
+        Scene2,
+        Scene3,
+        Scene4,
+        Scene5,
+        Scene6,
+        Scene7,
+        Scene8,
+        Scene9,
+        Undo,
+        Redo,
+        CopyItem,
+        PasteItem,
+        ToggleChatPanel,
+        ChatZoomIn,
+        ChatZoomOut,
+        CheckForUpdates
     ]
 );
 
@@ -133,22 +157,74 @@ macro_rules! embedded_icons {
 }
 
 const ICONS: &[(&str, &[u8])] = embedded_icons![
-    "monitor", "window", "camera", "image", "type", "lock", "unlock", "volume", "volume-off", "mic-off",
-    "radio", "record", "pencil", "layers", "timer", "play", "pause", "rotate-ccw",
-    "film", "message-square", "messages-square", "send", "log-in", "wrench", "badge-check", "monitor-up", "blend", "smartphone",
-    "megaphone", "gift", "users", "flame", "sparkles", "star", "twitch",
+    "monitor",
+    "window",
+    "camera",
+    "image",
+    "type",
+    "lock",
+    "unlock",
+    "volume",
+    "volume-off",
+    "mic-off",
+    "radio",
+    "record",
+    "pencil",
+    "layers",
+    "timer",
+    "play",
+    "pause",
+    "rotate-ccw",
+    "film",
+    "message-square",
+    "messages-square",
+    "send",
+    "log-in",
+    "wrench",
+    "badge-check",
+    "monitor-up",
+    "blend",
+    "smartphone",
+    "megaphone",
+    "gift",
+    "users",
+    "flame",
+    "sparkles",
+    "star",
+    "twitch",
 ];
 
 /// Logos oficiales a color (Simple Icons, CC0). Se pintan con `img()`, que
 /// respeta los colores del SVG; `svg()` sólo admite un color.
 const PLATFORM_LOGOS: &[(&str, &[u8])] = &[
-    ("midulive/platforms/youtube.svg", include_bytes!("../../resources/platforms/youtube.svg")),
-    ("midulive/platforms/twitch.svg", include_bytes!("../../resources/platforms/twitch.svg")),
-    ("midulive/platforms/kick.svg", include_bytes!("../../resources/platforms/kick.svg")),
-    ("midulive/platforms/instagram.svg", include_bytes!("../../resources/platforms/instagram.svg")),
-    ("midulive/platforms/tiktok.svg", include_bytes!("../../resources/platforms/tiktok.svg")),
-    ("midulive/platforms/x.svg", include_bytes!("../../resources/platforms/x.svg")),
-    ("midulive/platforms/facebook.svg", include_bytes!("../../resources/platforms/facebook.svg")),
+    (
+        "midulive/platforms/youtube.svg",
+        include_bytes!("../../resources/platforms/youtube.svg"),
+    ),
+    (
+        "midulive/platforms/twitch.svg",
+        include_bytes!("../../resources/platforms/twitch.svg"),
+    ),
+    (
+        "midulive/platforms/kick.svg",
+        include_bytes!("../../resources/platforms/kick.svg"),
+    ),
+    (
+        "midulive/platforms/instagram.svg",
+        include_bytes!("../../resources/platforms/instagram.svg"),
+    ),
+    (
+        "midulive/platforms/tiktok.svg",
+        include_bytes!("../../resources/platforms/tiktok.svg"),
+    ),
+    (
+        "midulive/platforms/x.svg",
+        include_bytes!("../../resources/platforms/x.svg"),
+    ),
+    (
+        "midulive/platforms/facebook.svg",
+        include_bytes!("../../resources/platforms/facebook.svg"),
+    ),
 ];
 
 /// Morado de Twitch.
@@ -198,7 +274,11 @@ struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if let Some((_, bytes)) = ICONS.iter().chain(PLATFORM_LOGOS).find(|(name, _)| *name == path) {
+        if let Some((_, bytes)) = ICONS
+            .iter()
+            .chain(PLATFORM_LOGOS)
+            .find(|(name, _)| *name == path)
+        {
             return Ok(Some(Cow::Borrowed(*bytes)));
         }
         gpui_kit::assets::Assets.load(path)
@@ -321,7 +401,10 @@ pub fn set_menus(cx: &mut App) {
     cx.set_menus([
         Menu::new("Midulive").items([
             MenuItem::action(tr("Acerca de Midulive", "About Midulive"), ShowAbout),
-            MenuItem::action(tr("Buscar actualizaciones…", "Check for Updates…"), CheckForUpdates),
+            MenuItem::action(
+                tr("Buscar actualizaciones…", "Check for Updates…"),
+                CheckForUpdates,
+            ),
             MenuItem::separator(),
             MenuItem::action(tr("Ajustes…", "Settings…"), OpenSettings),
             MenuItem::separator(),
@@ -331,21 +414,35 @@ pub fn set_menus(cx: &mut App) {
             MenuItem::action(tr("Deshacer", "Undo"), Undo),
             MenuItem::action(tr("Rehacer", "Redo"), Redo),
             MenuItem::separator(),
-            MenuItem::action(tr("Copiar escena o fuente", "Copy Scene or Source"), CopyItem),
+            MenuItem::action(
+                tr("Copiar escena o fuente", "Copy Scene or Source"),
+                CopyItem,
+            ),
             MenuItem::action(tr("Pegar", "Paste"), PasteItem),
         ]),
         Menu::new(tr("Emisión", "Stream")).items([
-            MenuItem::action(tr("Iniciar / detener transmisión", "Start / Stop Streaming"), ToggleStream),
-            MenuItem::action(tr("Iniciar / detener grabación", "Start / Stop Recording"), ToggleRecord),
+            MenuItem::action(
+                tr("Iniciar / detener transmisión", "Start / Stop Streaming"),
+                ToggleStream,
+            ),
+            MenuItem::action(
+                tr("Iniciar / detener grabación", "Start / Stop Recording"),
+                ToggleRecord,
+            ),
             MenuItem::separator(),
-            MenuItem::action(tr("Mostrar / ocultar panel de chat", "Show / Hide Chat Panel"), ToggleChatPanel),
+            MenuItem::action(
+                tr("Mostrar / ocultar panel de chat", "Show / Hide Chat Panel"),
+                ToggleChatPanel,
+            ),
         ]),
     ]);
 }
 
 pub fn run() {
-    gpui_kit::application().with_assets(AppAssets).with_quit_mode(QuitMode::LastWindowClosed).run(
-        |cx: &mut App| {
+    gpui_kit::application()
+        .with_assets(AppAssets)
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(|cx: &mut App| {
             gpui_kit::init(cx);
             apply_theme(cx);
             bind_keys(cx);
@@ -363,7 +460,10 @@ pub fn run() {
                     titlebar: Some(TitlebarOptions {
                         // gpui-component coloca los semáforos para una barra de 34 px (y = 9);
                         // la nuestra es más alta, así que los bajamos para centrarlos.
-                        traffic_light_position: Some(point(px(9.), px(9. + (main_view::TOP_HEIGHT - 34.) / 2.))),
+                        traffic_light_position: Some(point(
+                            px(9.),
+                            px(9. + (main_view::TOP_HEIGHT - 34.) / 2.),
+                        )),
                         ..TitleBar::title_bar_options()
                     }),
                     ..TitleBar::window_options()
@@ -372,13 +472,18 @@ pub fn run() {
                 |window, cx| cx.new(|cx| main_view::Shell::new(config, window, cx)),
             );
             if let Err(error) = opened {
-                eprintln!("{}", trf!("No se pudo abrir la ventana: {error:#}", "Could not open the window: {error:#}"));
+                eprintln!(
+                    "{}",
+                    trf!(
+                        "No se pudo abrir la ventana: {error:#}",
+                        "Could not open the window: {error:#}"
+                    )
+                );
                 cx.quit();
                 return;
             }
             cx.activate(true);
-        },
-    );
+        });
 }
 
 /// Cifras de ancho fijo (OpenType `tnum`): un contador que cambia no mueve lo
@@ -410,8 +515,16 @@ pub fn dropdown<T: Clone + PartialEq + 'static>(
     disabled: bool,
     on_pick: impl Fn(T, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let label = options.iter().find(|(_, v)| *v == current).map(|(l, _)| l.clone()).unwrap_or_else(|| "—".into());
-    let button = Button::new(id).outline().small().label(label).dropdown_caret(true);
+    let label = options
+        .iter()
+        .find(|(_, v)| *v == current)
+        .map(|(l, _)| l.clone())
+        .unwrap_or_else(|| "—".into());
+    let button = Button::new(id)
+        .outline()
+        .small()
+        .label(label)
+        .dropdown_caret(true);
     if disabled {
         return button.disabled(true).into_any_element();
     }
@@ -423,7 +536,9 @@ pub fn dropdown<T: Clone + PartialEq + 'static>(
                 let on_pick = on_pick.clone();
                 let checked = value == current;
                 menu = menu.item(
-                    PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| on_pick(value.clone(), window, cx)),
+                    PopupMenuItem::new(label)
+                        .checked(checked)
+                        .on_click(move |_, window, cx| on_pick(value.clone(), window, cx)),
                 );
             }
             menu
@@ -433,7 +548,11 @@ pub fn dropdown<T: Clone + PartialEq + 'static>(
 
 /// Pide un archivo (o, con `directory`, una carpeta) con el diálogo de macOS.
 /// `None` si se cancela.
-pub fn pick_path(cx: &App, directory: bool, prompt: &'static str) -> impl Future<Output = Option<PathBuf>> + use<> {
+pub fn pick_path(
+    cx: &App,
+    directory: bool,
+    prompt: &'static str,
+) -> impl Future<Output = Option<PathBuf>> + use<> {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: !directory,
         directories: directory,
@@ -445,13 +564,22 @@ pub fn pick_path(cx: &App, directory: bool, prompt: &'static str) -> impl Future
 
 /// "01:02:03"
 pub fn format_clock(secs: u64) -> String {
-    format!("{:02}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs / 60) % 60,
+        secs % 60
+    )
 }
 
 pub fn format_bytes(bytes: u64) -> String {
     const MB: f64 = 1024.0 * 1024.0;
     let b = bytes as f64;
-    if b >= 1024.0 * MB { format!("{:.2} GB", b / (1024.0 * MB)) } else { format!("{:.1} MB", b / MB) }
+    if b >= 1024.0 * MB {
+        format!("{:.2} GB", b / (1024.0 * MB))
+    } else {
+        format!("{:.1} MB", b / MB)
+    }
 }
 
 pub use crate::config::parse_hex_color;

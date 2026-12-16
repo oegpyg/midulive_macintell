@@ -42,7 +42,9 @@ use std::thread::LocalKey;
 /// de C/Objective-C: si ocurre, el hook ya lo ha registrado en disco y se
 /// devuelve el valor de reserva sin tumbar la emisión.
 pub(crate) fn from_system_or<R>(default: R, f: impl FnOnce() -> R) -> R {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| objc2::rc::autoreleasepool(|_| f()))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        objc2::rc::autoreleasepool(|_| f())
+    })) {
         Ok(value) => value,
         Err(_) => default,
     }
@@ -74,7 +76,11 @@ pub(crate) fn deliver(depth: &'static LocalKey<Cell<u32>>, f: impl FnOnce()) {
 
 /// Ejecuta `teardown` aquí o, si el hilo está dentro de un callback marcado en
 /// `depth`, en un hilo `name` aparte: esperar a la cola desde ella la bloquearía.
-pub(crate) fn outside_callback(depth: &'static LocalKey<Cell<u32>>, name: &str, teardown: impl FnOnce() + Send + 'static) {
+pub(crate) fn outside_callback(
+    depth: &'static LocalKey<Cell<u32>>,
+    name: &str,
+    teardown: impl FnOnce() + Send + 'static,
+) {
     if depth.with(Cell::get) == 0 {
         teardown();
     } else {

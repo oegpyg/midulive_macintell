@@ -7,13 +7,15 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAsset, AVAssetReader, AVAssetReaderAudioMixOutput, AVAssetReaderOutput, AVAssetReaderStatus,
-    AVAssetReaderTrackOutput, AVAssetReaderVideoCompositionOutput, AVAssetTrack, AVURLAsset, AVVideoComposition,
+    AVAssetReaderTrackOutput, AVAssetReaderVideoCompositionOutput, AVAssetTrack, AVURLAsset,
+    AVVideoComposition,
 };
 use objc2_core_foundation::{CGAffineTransform, CGSize};
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags, CMTimeRange, kCMTimePositiveInfinity};
 use objc2_core_video::{
-    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
-    kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
+    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, ns_string};
 use std::time::Duration;
@@ -22,7 +24,10 @@ fn file_url(path: &str) -> Option<Retained<NSURL>> {
     if path.is_empty() {
         return None;
     }
-    Some(NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path), false))
+    Some(NSURL::fileURLWithPath_isDirectory(
+        &NSString::from_str(path),
+        false,
+    ))
 }
 
 /// Archivo audiovisual abierto.
@@ -69,7 +74,13 @@ impl Asset {
     /// Lector desde `start` (posición en el archivo), con imagen sólo si
     /// `with_video` y con el audio en PCM float32 intercalado a `audio_rate`
     /// con `channels` canales. El error explica por qué no se pudo abrir.
-    pub fn reader(&self, start: Duration, with_video: bool, audio_rate: u32, channels: u32) -> Result<Reader, String> {
+    pub fn reader(
+        &self,
+        start: Duration,
+        with_video: bool,
+        audio_rate: u32,
+        channels: u32,
+    ) -> Result<Reader, String> {
         if !(8_000..=384_000).contains(&audio_rate) || !(1..=32).contains(&channels) {
             return Err("Formato PCM fuera de rango".into());
         }
@@ -81,9 +92,18 @@ impl Asset {
                 let reader = AVAssetReader::assetReaderWithAsset_error(asset)
                     .map_err(|e| format!("AVAssetReader: {}", e.localizedDescription()))?;
                 if !start.is_zero() {
-                    let micros = i64::try_from(start.as_micros()).map_err(|_| String::from("Posición fuera de rango"))?;
-                    let start = CMTime { value: micros, timescale: 1_000_000, flags: CMTimeFlags::Valid, epoch: 0 };
-                    reader.setTimeRange(CMTimeRange { start, duration: kCMTimePositiveInfinity });
+                    let micros = i64::try_from(start.as_micros())
+                        .map_err(|_| String::from("Posición fuera de rango"))?;
+                    let start = CMTime {
+                        value: micros,
+                        timescale: 1_000_000,
+                        flags: CMTimeFlags::Valid,
+                        epoch: 0,
+                    };
+                    reader.setTimeRange(CMTimeRange {
+                        start,
+                        duration: kCMTimePositiveInfinity,
+                    });
                 }
                 let video_tracks = self.tracks(true).ok_or("Sin tipo de medio de vídeo")?;
                 let audio_tracks = self.tracks(false).ok_or("Sin tipo de medio de audio")?;
@@ -148,15 +168,25 @@ impl Asset {
                 }
                 for output in video.iter().chain(audio.iter()) {
                     if !reader.canAddOutput(output) {
-                        return Err(format!("AVAssetReader no admite la salida de {}", output.mediaType()));
+                        return Err(format!(
+                            "AVAssetReader no admite la salida de {}",
+                            output.mediaType()
+                        ));
                     }
                     reader.addOutput(output);
                 }
                 if !reader.startReading() {
-                    let error = reader.error().map(|e| e.localizedDescription().to_string()).unwrap_or_default();
+                    let error = reader
+                        .error()
+                        .map(|e| e.localizedDescription().to_string())
+                        .unwrap_or_default();
                     return Err(format!("No se pudo leer el vídeo: {error}"));
                 }
-                Ok(Reader { reader, video, audio })
+                Ok(Reader {
+                    reader,
+                    video,
+                    audio,
+                })
             }
         })
     }
@@ -169,7 +199,10 @@ pub struct Reader {
     audio: Option<Retained<AVAssetReaderOutput>>,
 }
 
-fn next(reader: &AVAssetReader, output: &Option<Retained<AVAssetReaderOutput>>) -> Option<Retained<CMSampleBuffer>> {
+fn next(
+    reader: &AVAssetReader,
+    output: &Option<Retained<AVAssetReaderOutput>>,
+) -> Option<Retained<CMSampleBuffer>> {
     // SAFETY: `copyNextSampleBuffer` lanza NSInternalInconsistencyException si el
     // lector ya se canceló o falló; se comprueba antes que sigue en `Reading`.
     unsafe {
@@ -204,7 +237,11 @@ impl Reader {
             if status == AVAssetReaderStatus::Failed {
                 // SAFETY: lector válido.
                 let error = unsafe { self.reader.error() };
-                return Some(error.map(|e| e.localizedDescription().to_string()).unwrap_or_default());
+                return Some(
+                    error
+                        .map(|e| e.localizedDescription().to_string())
+                        .unwrap_or_default(),
+                );
             }
             if status == AVAssetReaderStatus::Reading {
                 // SAFETY: lector válido.

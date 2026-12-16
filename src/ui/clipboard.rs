@@ -30,16 +30,26 @@ pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     }
     let base = strip_copy_suffix(name);
     (1..)
-        .map(|n| if n == 1 { trf!("{base} (copia)", "{base} (copy)") } else { trf!("{base} (copia {n})", "{base} (copy {n})") })
+        .map(|n| {
+            if n == 1 {
+                trf!("{base} (copia)", "{base} (copy)")
+            } else {
+                trf!("{base} (copia {n})", "{base} (copy {n})")
+            }
+        })
         .find(|candidate| !taken(candidate))
         .expect("siempre hay un nombre libre")
 }
 
 /// Quita el sufijo de copia, en cualquiera de los dos idiomas.
 fn strip_copy_suffix(name: &str) -> &str {
-    let Some(rest) = name.strip_suffix(')') else { return name };
+    let Some(rest) = name.strip_suffix(')') else {
+        return name;
+    };
     for marker in [" (copia", " (copy"] {
-        let Some(open) = rest.rfind(marker) else { continue };
+        let Some(open) = rest.rfind(marker) else {
+            continue;
+        };
         let tail = &rest[open + marker.len()..];
         if tail.is_empty() || (tail.starts_with(' ') && tail[1..].parse::<u32>().is_ok()) {
             return &name[..open];
@@ -64,7 +74,11 @@ pub fn source_for(scene: &Scene, source: &Source) -> Source {
     // En el lienzo vertical, igual.
     if let Some(mut vertical) = copy.vertical {
         for _ in 0..64 {
-            let taken = scene.sources.iter().filter_map(|s| s.vertical).any(|l| l.x == vertical.x && l.y == vertical.y);
+            let taken = scene
+                .sources
+                .iter()
+                .filter_map(|s| s.vertical)
+                .any(|l| l.x == vertical.x && l.y == vertical.y);
             if !taken {
                 break;
             }

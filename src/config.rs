@@ -103,7 +103,10 @@ impl Platform {
                 "Live Producer → Software de streaming → Clave de transmisión",
                 "Live Producer → Streaming software → Stream key",
             ),
-            Platform::Custom => tr("Cualquier servidor RTMP o RTMPS", "Any RTMP or RTMPS server"),
+            Platform::Custom => tr(
+                "Cualquier servidor RTMP o RTMPS",
+                "Any RTMP or RTMPS server",
+            ),
         }
     }
 
@@ -211,7 +214,11 @@ impl Destination {
             enabled: false,
             server: platform.default_server().to_string(),
             key: String::new(),
-            canvas: if platform.is_vertical() { Canvas::Vertical } else { Canvas::Main },
+            canvas: if platform.is_vertical() {
+                Canvas::Vertical
+            } else {
+                Canvas::Main
+            },
             enhanced: false,
             enhanced_vertical: false,
             bandwidth_test: false,
@@ -237,7 +244,9 @@ impl Destination {
 
     /// Usa Enhanced Broadcasting (sólo Twitch, en el lienzo principal).
     pub fn uses_enhanced(&self, config: &Config) -> bool {
-        self.platform == Platform::Twitch && self.enhanced && config.dest_canvas(self) == Canvas::Main
+        self.platform == Platform::Twitch
+            && self.enhanced
+            && config.dest_canvas(self) == Canvas::Main
     }
 
     pub fn is_configured(&self) -> bool {
@@ -263,8 +272,11 @@ pub enum EncoderKind {
 }
 
 impl EncoderKind {
-    pub const ALL: [EncoderKind; 3] =
-        [EncoderKind::H264Hardware, EncoderKind::H264Software, EncoderKind::HevcHardware];
+    pub const ALL: [EncoderKind; 3] = [
+        EncoderKind::H264Hardware,
+        EncoderKind::H264Software,
+        EncoderKind::HevcHardware,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -327,14 +339,20 @@ pub enum RecordQuality {
 }
 
 impl RecordQuality {
-    pub const ALL: [RecordQuality; 3] =
-        [RecordQuality::High, RecordQuality::Indistinguishable, RecordQuality::SameAsStream];
+    pub const ALL: [RecordQuality; 3] = [
+        RecordQuality::High,
+        RecordQuality::Indistinguishable,
+        RecordQuality::SameAsStream,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             RecordQuality::SameAsStream => tr("Igual que la emisión", "Same as stream"),
             RecordQuality::High => tr("Alta calidad (recomendado)", "High quality (recommended)"),
-            RecordQuality::Indistinguishable => tr("Calidad muy alta (archivos grandes)", "Very high quality (large files)"),
+            RecordQuality::Indistinguishable => tr(
+                "Calidad muy alta (archivos grandes)",
+                "Very high quality (large files)",
+            ),
         }
     }
 
@@ -379,7 +397,10 @@ impl RecordCodec {
     pub fn label(self) -> &'static str {
         match self {
             RecordCodec::Hevc => tr("HEVC (H.265, recomendado)", "HEVC (H.265, recommended)"),
-            RecordCodec::H264 => tr("H.264 (máxima compatibilidad)", "H.264 (maximum compatibility)"),
+            RecordCodec::H264 => tr(
+                "H.264 (máxima compatibilidad)",
+                "H.264 (maximum compatibility)",
+            ),
         }
     }
 
@@ -403,7 +424,12 @@ pub struct VideoSettings {
 
 impl Default for VideoSettings {
     fn default() -> Self {
-        Self { width: 1920, height: 1080, fps: 30, eco_preview: true }
+        Self {
+            width: 1920,
+            height: 1080,
+            fps: 30,
+            eco_preview: true,
+        }
     }
 }
 
@@ -423,8 +449,18 @@ pub const RESOLUTIONS: Resolutions = Resolutions(&[
     (1920, 1080, "1920×1080 (1080p)", "1920×1080 (1080p)"),
     (2560, 1440, "2560×1440 (1440p)", "2560×1440 (1440p)"),
     (3840, 2160, "3840×2160 (4K)", "3840×2160 (4K)"),
-    (720, 1280, "720×1280 (vertical 720p)", "720×1280 (vertical 720p)"),
-    (1080, 1920, "1080×1920 (vertical 1080p)", "1080×1920 (vertical 1080p)"),
+    (
+        720,
+        1280,
+        "720×1280 (vertical 720p)",
+        "720×1280 (vertical 720p)",
+    ),
+    (
+        1080,
+        1920,
+        "1080×1920 (vertical 1080p)",
+        "1080×1920 (vertical 1080p)",
+    ),
     (1080, 1080, "1080×1080 (cuadrado)", "1080×1080 (square)"),
 ]);
 
@@ -442,7 +478,12 @@ pub struct VerticalSettings {
 
 impl Default for VerticalSettings {
     fn default() -> Self {
-        Self { enabled: false, width: 1080, height: 1920, bitrate_kbps: 6000 }
+        Self {
+            enabled: false,
+            width: 1080,
+            height: 1920,
+            bitrate_kbps: 6000,
+        }
     }
 }
 
@@ -464,7 +505,11 @@ pub enum TransitionKind {
 }
 
 impl TransitionKind {
-    pub const ALL: [TransitionKind; 3] = [TransitionKind::Cut, TransitionKind::Fade, TransitionKind::FadeToBlack];
+    pub const ALL: [TransitionKind; 3] = [
+        TransitionKind::Cut,
+        TransitionKind::Fade,
+        TransitionKind::FadeToBlack,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -484,7 +529,10 @@ pub struct TransitionSettings {
 
 impl Default for TransitionSettings {
     fn default() -> Self {
-        Self { kind: TransitionKind::Fade, duration_ms: 300 }
+        Self {
+            kind: TransitionKind::Fade,
+            duration_ms: 300,
+        }
     }
 }
 
@@ -602,8 +650,12 @@ pub enum CountdownFont {
 }
 
 impl CountdownFont {
-    pub const ALL: [CountdownFont; 4] =
-        [CountdownFont::System, CountdownFont::Rounded, CountdownFont::Serif, CountdownFont::Mono];
+    pub const ALL: [CountdownFont; 4] = [
+        CountdownFont::System,
+        CountdownFont::Rounded,
+        CountdownFont::Serif,
+        CountdownFont::Mono,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             CountdownFont::System => tr("Sistema", "System"),
@@ -624,8 +676,12 @@ pub enum CountdownWeight {
 }
 
 impl CountdownWeight {
-    pub const ALL: [CountdownWeight; 4] =
-        [CountdownWeight::Regular, CountdownWeight::Semibold, CountdownWeight::Bold, CountdownWeight::Black];
+    pub const ALL: [CountdownWeight; 4] = [
+        CountdownWeight::Regular,
+        CountdownWeight::Semibold,
+        CountdownWeight::Bold,
+        CountdownWeight::Black,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             CountdownWeight::Regular => tr("Normal", "Regular"),
@@ -720,8 +776,12 @@ pub enum CountdownState {
     #[default]
     Stopped,
     /// En marcha: llega a cero en este instante (ms UNIX).
-    Running { ends_at_ms: u64 },
-    Paused { remaining_ms: u64 },
+    Running {
+        ends_at_ms: u64,
+    },
+    Paused {
+        remaining_ms: u64,
+    },
 }
 
 /// Mayor duración admitida: 99:59:59.
@@ -780,17 +840,25 @@ impl Countdown {
             CountdownState::Paused { remaining_ms } if remaining_ms > 0 => remaining_ms,
             _ => self.duration_secs.saturating_mul(1000),
         };
-        self.state = CountdownState::Running { ends_at_ms: now.saturating_add(remaining) };
+        self.state = CountdownState::Running {
+            ends_at_ms: now.saturating_add(remaining),
+        };
     }
 
     pub fn pause(&mut self, now: u64) {
         if self.is_running(now) {
-            self.state = CountdownState::Paused { remaining_ms: self.remaining_ms(now) };
+            self.state = CountdownState::Paused {
+                remaining_ms: self.remaining_ms(now),
+            };
         }
     }
 
     pub fn toggle(&mut self, now: u64) {
-        if self.is_running(now) { self.pause(now) } else { self.start(now) }
+        if self.is_running(now) {
+            self.pause(now)
+        } else {
+            self.start(now)
+        }
     }
 
     pub fn reset(&mut self) {
@@ -848,9 +916,16 @@ pub enum SourceKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uuid: Option<String>,
     },
-    Window { window_id: u32, title: String },
-    Camera { device_id: String },
-    Image { path: String },
+    Window {
+        window_id: u32,
+        title: String,
+    },
+    Camera {
+        device_id: String,
+    },
+    Image {
+        path: String,
+    },
     /// Archivo de vídeo; su audio entra en la mezcla salvo que esté silenciado.
     Video {
         path: String,
@@ -859,8 +934,14 @@ pub enum SourceKind {
         #[serde(default)]
         muted: bool,
     },
-    Color { rgb: u32 },
-    Text { text: String, size: f32, rgb: u32 },
+    Color {
+        rgb: u32,
+    },
+    Text {
+        text: String,
+        size: f32,
+        rgb: u32,
+    },
     Countdown(Countdown),
     /// «Chat individual»: el mensaje elegido en el panel de chat para mostrarlo en el directo.
     Chat(ChatOverlayStyle),
@@ -888,12 +969,20 @@ pub struct BrowserSource {
     pub css: String,
 }
 
-pub const BROWSER_DEFAULT_CSS: &str = "body { background-color: rgba(0, 0, 0, 0); margin: 0 auto; overflow: hidden; }";
+pub const BROWSER_DEFAULT_CSS: &str =
+    "body { background-color: rgba(0, 0, 0, 0); margin: 0 auto; overflow: hidden; }";
 pub const BROWSER_FPS: [u32; 5] = [10, 15, 24, 30, 60];
 
 impl Default for BrowserSource {
     fn default() -> Self {
-        Self { url: String::new(), width: 1920, height: 1080, fps: 30, adaptive_fps: false, css: BROWSER_DEFAULT_CSS.into() }
+        Self {
+            url: String::new(),
+            width: 1920,
+            height: 1080,
+            fps: 30,
+            adaptive_fps: false,
+            css: BROWSER_DEFAULT_CSS.into(),
+        }
     }
 }
 
@@ -976,7 +1065,6 @@ impl Effects {
     pub fn is_default(&self) -> bool {
         *self == Effects::default()
     }
-
 }
 
 /// Posición, tamaño, recorte y visibilidad de una fuente en un lienzo.
@@ -1024,7 +1112,9 @@ impl ChatOverlayStyle {
 
 impl Default for ChatOverlayStyle {
     fn default() -> Self {
-        Self { size: ChatOverlayStyle::SIZE }
+        Self {
+            size: ChatOverlayStyle::SIZE,
+        }
     }
 }
 
@@ -1038,7 +1128,11 @@ pub enum ChatPlatforms {
 }
 
 impl ChatPlatforms {
-    pub const ALL: [ChatPlatforms; 3] = [ChatPlatforms::Both, ChatPlatforms::Twitch, ChatPlatforms::YouTube];
+    pub const ALL: [ChatPlatforms; 3] = [
+        ChatPlatforms::Both,
+        ChatPlatforms::Twitch,
+        ChatPlatforms::YouTube,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1068,7 +1162,11 @@ pub enum ChatBackground {
 }
 
 impl ChatBackground {
-    pub const ALL: [ChatBackground; 3] = [ChatBackground::Bubbles, ChatBackground::Panel, ChatBackground::None];
+    pub const ALL: [ChatBackground; 3] = [
+        ChatBackground::Bubbles,
+        ChatBackground::Panel,
+        ChatBackground::None,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -1128,8 +1226,19 @@ impl ChatFeed {
     /// Estilos listos para usar, con su nombre.
     pub const PRESETS: [(&'static str, ChatPreset); 4] = [
         ("Burbujas", |base| base),
-        ("Panel", |base| ChatFeed { background: ChatBackground::Panel, bg_opacity: 0.65, bg_radius: 20.0, gap: 10.0, ..base }),
-        ("Transparente", |base| ChatFeed { background: ChatBackground::None, shadow: true, gap: 4.0, ..base }),
+        ("Panel", |base| ChatFeed {
+            background: ChatBackground::Panel,
+            bg_opacity: 0.65,
+            bg_radius: 20.0,
+            gap: 10.0,
+            ..base
+        }),
+        ("Transparente", |base| ChatFeed {
+            background: ChatBackground::None,
+            shadow: true,
+            gap: 4.0,
+            ..base
+        }),
         ("Claro", |base| ChatFeed {
             rgb: 0x1B1C22,
             name_rgb: Some(0x6D28D9),
@@ -1143,7 +1252,12 @@ impl ChatFeed {
     /// La fuente con un estilo de `PRESETS`. Conserva las plataformas, el tamaño
     /// de letra y los logos.
     pub fn with_preset(&self, preset: ChatPreset) -> ChatFeed {
-        preset(ChatFeed { platforms: self.platforms, size: self.size, logos: self.logos, ..ChatFeed::default() })
+        preset(ChatFeed {
+            platforms: self.platforms,
+            size: self.size,
+            logos: self.logos,
+            ..ChatFeed::default()
+        })
     }
 }
 
@@ -1354,7 +1468,12 @@ fn chat_rect(cw: f32, ch: f32) -> Rect {
 /// tapan los botones de cada plataforma.
 fn chat_feed_rect(cw: f32, ch: f32) -> Rect {
     if ch > cw {
-        ((cw * 0.05).round(), (ch * 0.5).round(), (cw * 0.72).round(), (ch * 0.28).round())
+        (
+            (cw * 0.05).round(),
+            (ch * 0.5).round(),
+            (cw * 0.72).round(),
+            (ch * 0.28).round(),
+        )
     } else {
         let w = (cw * 0.28).round();
         (cw - w - 32.0, 32.0, w, (ch * 0.6).round())
@@ -1363,7 +1482,11 @@ fn chat_feed_rect(cw: f32, ch: f32) -> Rect {
 
 /// Caja por defecto de la fuente «Alertas de Twitch»: arriba, centrada.
 fn twitch_alerts_rect(cw: f32, ch: f32) -> Rect {
-    let (w, h) = if ch > cw { ((cw * 0.9).round(), (ch * 0.2).round()) } else { ((cw * 0.42).round(), (ch * 0.3).round()) };
+    let (w, h) = if ch > cw {
+        ((cw * 0.9).round(), (ch * 0.2).round())
+    } else {
+        ((cw * 0.42).round(), (ch * 0.3).round())
+    };
     (((cw - w) / 2.0).round(), (ch * 0.06).round(), w, h)
 }
 
@@ -1436,7 +1559,12 @@ impl Crop {
         };
         let (left, right) = axis(self.left, self.right, native.0);
         let (top, bottom) = axis(self.top, self.bottom, native.1);
-        Self { left, top, right, bottom }
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     /// Tamaño de la parte visible de una imagen de tamaño `native`.
@@ -1471,7 +1599,14 @@ impl Crop {
 impl Source {
     /// Disposición en `canvas`. Sin disposición vertical propia se usa la principal.
     pub fn layout(&self, canvas: Canvas) -> Layout {
-        let main = Layout { x: self.x, y: self.y, w: self.w, h: self.h, crop: self.crop, visible: self.visible };
+        let main = Layout {
+            x: self.x,
+            y: self.y,
+            w: self.w,
+            h: self.h,
+            crop: self.crop,
+            visible: self.visible,
+        };
         match canvas {
             Canvas::Main => main,
             Canvas::Vertical => self.vertical.unwrap_or(main),
@@ -1537,7 +1672,12 @@ impl Source {
     /// con UUID, el id que tiene ahora; sin él, el UUID de la que tiene su id.
     /// Devuelve si ha cambiado algo.
     pub fn sync_display(&mut self, displays: &[(u32, String)]) -> bool {
-        let SourceKind::Display { display_id, uuid, .. } = &mut self.kind else { return false };
+        let SourceKind::Display {
+            display_id, uuid, ..
+        } = &mut self.kind
+        else {
+            return false;
+        };
         match uuid {
             Some(known) => match displays.iter().find(|(_, u)| u.eq_ignore_ascii_case(known)) {
                 Some((id, _)) if id != display_id => {
@@ -1546,7 +1686,10 @@ impl Source {
                 }
                 _ => false,
             },
-            None => match displays.iter().find(|(id, u)| id == display_id && !u.is_empty()) {
+            None => match displays
+                .iter()
+                .find(|(id, u)| id == display_id && !u.is_empty())
+            {
                 Some((_, u)) => {
                     *uuid = Some(u.clone());
                     true
@@ -1583,16 +1726,36 @@ impl Source {
                 let h = (w * 9.0 / 16.0).round();
                 (cw - w - 32.0, ch - h - 32.0, w, h)
             }
-            SourceKind::Text { size, text, .. } => {
-                (48.0, 48.0, (text.chars().count() as f32 * size * 0.6).max(64.0), size * 1.3)
-            }
+            SourceKind::Text { size, text, .. } => (
+                48.0,
+                48.0,
+                (text.chars().count() as f32 * size * 0.6).max(64.0),
+                size * 1.3,
+            ),
             SourceKind::Countdown(countdown) => {
                 // Estimación; la UI la sustituye por la medida real del texto.
                 let style = &countdown.style;
-                let pad = if style.background { style.bg_padding.max(0.0) * 2.0 } else { 0.0 };
-                let chars = countdown.layout_texts().iter().map(|t| t.chars().count()).max().unwrap_or(5);
-                let (w, h) = ((chars as f32 * style.size * 0.62).max(64.0) + pad, style.size * 1.25 + pad);
-                (((cw - w) / 2.0).round(), ((ch - h) / 2.0).round(), w.round(), h.round())
+                let pad = if style.background {
+                    style.bg_padding.max(0.0) * 2.0
+                } else {
+                    0.0
+                };
+                let chars = countdown
+                    .layout_texts()
+                    .iter()
+                    .map(|t| t.chars().count())
+                    .max()
+                    .unwrap_or(5);
+                let (w, h) = (
+                    (chars as f32 * style.size * 0.62).max(64.0) + pad,
+                    style.size * 1.25 + pad,
+                );
+                (
+                    ((cw - w) / 2.0).round(),
+                    ((ch - h) / 2.0).round(),
+                    w.round(),
+                    h.round(),
+                )
             }
             SourceKind::Chat(_) => chat_rect(cw, ch),
             SourceKind::ChatFeed(_) => chat_feed_rect(cw, ch),
@@ -1627,14 +1790,20 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { id: new_id(), name: name.into(), sources: Vec::new() }
+        Self {
+            id: new_id(),
+            name: name.into(),
+            sources: Vec::new(),
+        }
     }
 
     /// Pone la fuente `id` en el sitio de `onto`: delante de ella si venía de
     /// detrás y detrás si venía de delante. Devuelve si se ha movido.
     pub fn move_source(&mut self, id: u64, onto: u64) -> bool {
         let find = |id| self.sources.iter().position(|s| s.id == id);
-        let (Some(from), Some(to)) = (find(id), find(onto)) else { return false };
+        let (Some(from), Some(to)) = (find(id), find(onto)) else {
+            return false;
+        };
         if from == to {
             return false;
         }
@@ -1739,7 +1908,12 @@ pub struct YouTubeAccount {
 
 /// Copia en una cuenta los tokens OAuth renovados. `false` si ya eran esos:
 /// no hace falta volver a guardar la configuración.
-fn replace_tokens(access_token: &mut String, refresh_token: &mut String, access: String, refresh: String) -> bool {
+fn replace_tokens(
+    access_token: &mut String,
+    refresh_token: &mut String,
+    access: String,
+    refresh: String,
+) -> bool {
     if *access_token == access && *refresh_token == refresh {
         return false;
     }
@@ -1751,7 +1925,12 @@ fn replace_tokens(access_token: &mut String, refresh_token: &mut String, access:
 impl YouTubeAccount {
     /// Guarda los tokens renovados; `false` si no cambiaron.
     pub fn store_tokens(&mut self, access: String, refresh: String) -> bool {
-        replace_tokens(&mut self.access_token, &mut self.refresh_token, access, refresh)
+        replace_tokens(
+            &mut self.access_token,
+            &mut self.refresh_token,
+            access,
+            refresh,
+        )
     }
 
     /// Página de YouTube Studio donde se prepara el directo de este canal.
@@ -1775,7 +1954,12 @@ pub struct TwitchAccount {
 impl TwitchAccount {
     /// Guarda los tokens renovados; `false` si no cambiaron.
     pub fn store_tokens(&mut self, access: String, refresh: String) -> bool {
-        replace_tokens(&mut self.access_token, &mut self.refresh_token, access, refresh)
+        replace_tokens(
+            &mut self.access_token,
+            &mut self.refresh_token,
+            access,
+            refresh,
+        )
     }
 }
 
@@ -1847,7 +2031,8 @@ thread_local! {
 /// hilo), nunca en el perfil real.
 #[cfg(test)]
 pub fn use_test_dir(dir: PathBuf) {
-    let thread = format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_alphanumeric(), "");
+    let thread = format!("{:?}", std::thread::current().id())
+        .replace(|c: char| !c.is_ascii_alphanumeric(), "");
     THREAD_TEST_DIR.with(|d| *d.borrow_mut() = Some(dir.join(thread)));
     *TEST_DIR.write().unwrap_or_else(|e| e.into_inner()) = Some(dir);
 }
@@ -1882,8 +2067,15 @@ impl Config {
                     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
                     let backup = path.with_extension(format!("json.unreadable-{stamp}"));
                     match std::fs::copy(&path, &backup) {
-                        Ok(_) => log::error!("No se pudo leer {} ({e}); copia en {}", path.display(), backup.display()),
-                        Err(copy) => log::error!("No se pudo leer {} ({e}) ni copiarlo: {copy}", path.display()),
+                        Ok(_) => log::error!(
+                            "No se pudo leer {} ({e}); copia en {}",
+                            path.display(),
+                            backup.display()
+                        ),
+                        Err(copy) => log::error!(
+                            "No se pudo leer {} ({e}) ni copiarlo: {copy}",
+                            path.display()
+                        ),
                     }
                     Config::default()
                 }
@@ -1902,7 +2094,11 @@ impl Config {
     /// Garantiza invariantes: al menos una escena, valores finitos y una escena activa válida.
     pub fn normalize(&mut self) {
         fn finite_clamp(v: f32, default: f32, min: f32, max: f32) -> f32 {
-            if v.is_finite() { v.clamp(min, max) } else { default }
+            if v.is_finite() {
+                v.clamp(min, max)
+            } else {
+                default
+            }
         }
         fn sanitize_layout(layout: &mut Layout) {
             layout.x = finite_clamp(layout.x, 0.0, -32768.0, 32768.0);
@@ -1955,10 +2151,16 @@ impl Config {
         // perfil guardado antes de que existiera una plataforma la recibe
         // desactivada, detrás de las demás y antes de los personalizados.
         for platform in Platform::ALL {
-            if platform == Platform::Custom || self.destinations.iter().any(|d| d.platform == platform) {
+            if platform == Platform::Custom
+                || self.destinations.iter().any(|d| d.platform == platform)
+            {
                 continue;
             }
-            let at = self.destinations.iter().rposition(|d| d.platform != Platform::Custom).map_or(0, |ix| ix + 1);
+            let at = self
+                .destinations
+                .iter()
+                .rposition(|d| d.platform != Platform::Custom)
+                .map_or(0, |ix| ix + 1);
             self.destinations.insert(at, Destination::new(platform));
         }
 
@@ -1985,16 +2187,26 @@ impl Config {
                 if let Some(v) = &mut source.vertical {
                     sanitize_layout(v);
                 }
-                source.effects.radius = finite_clamp(source.effects.radius, effects.radius, 0.0, 8192.0);
-                source.effects.border_width = finite_clamp(source.effects.border_width, effects.border_width, 0.0, 512.0);
+                source.effects.radius =
+                    finite_clamp(source.effects.radius, effects.radius, 0.0, 8192.0);
+                source.effects.border_width = finite_clamp(
+                    source.effects.border_width,
+                    effects.border_width,
+                    0.0,
+                    512.0,
+                );
                 match &mut source.kind {
                     SourceKind::Text { size, .. } => *size = finite_clamp(*size, 48.0, 4.0, 2000.0),
-                    SourceKind::Chat(style) => style.size = finite_clamp(style.size, ChatOverlayStyle::SIZE, 8.0, 500.0),
+                    SourceKind::Chat(style) => {
+                        style.size = finite_clamp(style.size, ChatOverlayStyle::SIZE, 8.0, 500.0)
+                    }
                     SourceKind::ChatFeed(feed) => {
                         let default = ChatFeed::default();
                         feed.size = finite_clamp(feed.size, default.size, 8.0, 400.0);
-                        feed.bg_opacity = finite_clamp(feed.bg_opacity, default.bg_opacity, 0.0, 1.0);
-                        feed.bg_radius = finite_clamp(feed.bg_radius, default.bg_radius, 0.0, 1000.0);
+                        feed.bg_opacity =
+                            finite_clamp(feed.bg_opacity, default.bg_opacity, 0.0, 1.0);
+                        feed.bg_radius =
+                            finite_clamp(feed.bg_radius, default.bg_radius, 0.0, 1000.0);
                         feed.gap = finite_clamp(feed.gap, default.gap, 0.0, 500.0);
                     }
                     SourceKind::Browser(b) => {
@@ -2005,17 +2217,23 @@ impl Config {
                     SourceKind::TwitchAlerts(style) => {
                         let default = TwitchAlertStyle::default();
                         style.size = finite_clamp(style.size, default.size, 8.0, 400.0);
-                        style.bg_opacity = finite_clamp(style.bg_opacity, default.bg_opacity, 0.0, 1.0);
+                        style.bg_opacity =
+                            finite_clamp(style.bg_opacity, default.bg_opacity, 0.0, 1.0);
                         let durations = TwitchAlertStyle::DURATION_SECS;
-                        style.duration_secs = style.duration_secs.clamp(*durations.start(), *durations.end());
+                        style.duration_secs = style
+                            .duration_secs
+                            .clamp(*durations.start(), *durations.end());
                     }
                     SourceKind::Countdown(c) => {
                         let default = CountdownStyle::default();
                         c.duration_secs = c.duration_secs.clamp(1, COUNTDOWN_MAX_SECS);
                         c.style.size = finite_clamp(c.style.size, default.size, 8.0, 2000.0);
-                        c.style.bg_opacity = finite_clamp(c.style.bg_opacity, default.bg_opacity, 0.0, 1.0);
-                        c.style.bg_radius = finite_clamp(c.style.bg_radius, default.bg_radius, 0.0, 2000.0);
-                        c.style.bg_padding = finite_clamp(c.style.bg_padding, default.bg_padding, 0.0, 1000.0);
+                        c.style.bg_opacity =
+                            finite_clamp(c.style.bg_opacity, default.bg_opacity, 0.0, 1.0);
+                        c.style.bg_radius =
+                            finite_clamp(c.style.bg_radius, default.bg_radius, 0.0, 2000.0);
+                        c.style.bg_padding =
+                            finite_clamp(c.style.bg_padding, default.bg_padding, 0.0, 1000.0);
                     }
                     _ => {}
                 }
@@ -2041,8 +2259,9 @@ impl Config {
         // Un guardado de fondo y el de salir pueden coincidir: con el mismo
         // temporal, uno truncaría el que el otro está a punto de renombrar, o un
         // clon antiguo en segundo plano pisaría uno más reciente.
-        static SAVING: std::sync::LazyLock<parking_lot::Mutex<std::collections::BTreeMap<PathBuf, u64>>> =
-            std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::BTreeMap::new()));
+        static SAVING: std::sync::LazyLock<
+            parking_lot::Mutex<std::collections::BTreeMap<PathBuf, u64>>,
+        > = std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::BTreeMap::new()));
         let data = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         let path = Self::path();
         let mut latest = SAVING.lock();
@@ -2068,7 +2287,10 @@ impl Config {
     }
 
     pub fn active_scene(&self) -> &Scene {
-        self.scenes.iter().find(|s| s.id == self.active_scene).unwrap_or(&self.scenes[0])
+        self.scenes
+            .iter()
+            .find(|s| s.id == self.active_scene)
+            .unwrap_or(&self.scenes[0])
     }
 
     pub fn active_scene_mut(&mut self) -> &mut Scene {
@@ -2100,13 +2322,21 @@ impl Config {
         dest.name = format!("{} vertical", platform.label());
         dest.canvas = Canvas::Vertical;
         // Justo detrás de los de su plataforma, para que se vean juntos.
-        let at = self.destinations.iter().rposition(|d| d.platform == platform).map_or(self.destinations.len(), |ix| ix + 1);
+        let at = self
+            .destinations
+            .iter()
+            .rposition(|d| d.platform == platform)
+            .map_or(self.destinations.len(), |ix| ix + 1);
         self.destinations.insert(at, dest.clone());
         dest
     }
 
     pub fn dest_canvas(&self, dest: &Destination) -> Canvas {
-        if self.vertical.enabled { dest.canvas } else { Canvas::Main }
+        if self.vertical.enabled {
+            dest.canvas
+        } else {
+            Canvas::Main
+        }
     }
 
     /// Bitrate de vídeo de un lienzo.
@@ -2123,7 +2353,12 @@ impl Config {
     pub fn stream_bitrate(&self, canvas: Canvas) -> u32 {
         self.destinations
             .iter()
-            .filter(|d| d.enabled && d.is_configured() && !d.uses_enhanced(self) && self.dest_canvas(d) == canvas)
+            .filter(|d| {
+                d.enabled
+                    && d.is_configured()
+                    && !d.uses_enhanced(self)
+                    && self.dest_canvas(d) == canvas
+            })
             .map(|d| d.platform.max_bitrate_kbps())
             .fold(self.canvas_bitrate(canvas), u32::min)
     }
@@ -2138,8 +2373,14 @@ impl Config {
             let (w, h) = self.canvas_size(canvas);
             (w as f32, h as f32)
         });
-        for source in self.scenes.iter_mut().flat_map(|scene| scene.sources.iter_mut()) {
-            let SourceKind::Chat(style) = &mut source.kind else { continue };
+        for source in self
+            .scenes
+            .iter_mut()
+            .flat_map(|scene| scene.sources.iter_mut())
+        {
+            let SourceKind::Chat(style) = &mut source.kind else {
+                continue;
+            };
             // El nombre que se le ponía antes.
             if source.name == "Mensaje del chat" {
                 source.name = tr("Chat individual", "Chat message").into();
@@ -2166,7 +2407,10 @@ impl Config {
         if !self.vertical.enabled {
             return;
         }
-        let (main, vertical) = (self.canvas_size(Canvas::Main), self.canvas_size(Canvas::Vertical));
+        let (main, vertical) = (
+            self.canvas_size(Canvas::Main),
+            self.canvas_size(Canvas::Vertical),
+        );
         for source in self.scenes.iter_mut().flat_map(|s| s.sources.iter_mut()) {
             if source.vertical.is_none() {
                 source.vertical = Some(source.layout(Canvas::Main).mapped(main, vertical));
@@ -2176,7 +2420,10 @@ impl Config {
 
     /// Alguna escena tiene fuentes que sólo salen en Twitch.
     pub fn has_twitch_only_sources(&self) -> bool {
-        self.scenes.iter().flat_map(|s| &s.sources).any(|s| s.kind.twitch_only())
+        self.scenes
+            .iter()
+            .flat_map(|s| &s.sources)
+            .any(|s| s.kind.twitch_only())
     }
 
     /// Fuente nueva con su disposición por defecto en cada lienzo.
@@ -2195,14 +2442,21 @@ mod tests {
 
     #[test]
     fn youtube_live_page_is_the_connected_channel() {
-        assert_eq!(Platform::YouTube.live_page(), Some("https://studio.youtube.com/"), "sin sesión, ningún canal fijo");
+        assert_eq!(
+            Platform::YouTube.live_page(),
+            Some("https://studio.youtube.com/"),
+            "sin sesión, ningún canal fijo"
+        );
         let mut account = YouTubeAccount {
             channel_id: "UCcanal".into(),
             title: "Canal".into(),
             access_token: String::new(),
             refresh_token: String::new(),
         };
-        assert_eq!(account.live_page().as_deref(), Some("https://studio.youtube.com/channel/UCcanal/livestreaming"));
+        assert_eq!(
+            account.live_page().as_deref(),
+            Some("https://studio.youtube.com/channel/UCcanal/livestreaming")
+        );
         account.channel_id.clear();
         assert_eq!(account.live_page(), None);
     }
@@ -2216,10 +2470,22 @@ mod tests {
             access_token: "a".into(),
             refresh_token: "r".into(),
         };
-        assert!(!account.store_tokens("a".into(), "r".into()), "los mismos tokens no obligan a guardar");
+        assert!(
+            !account.store_tokens("a".into(), "r".into()),
+            "los mismos tokens no obligan a guardar"
+        );
         assert!(account.store_tokens("a2".into(), "r".into()));
-        assert_eq!((account.access_token.as_str(), account.refresh_token.as_str()), ("a2", "r"));
-        assert!(account.store_tokens("a2".into(), "r2".into()), "basta con que cambie uno");
+        assert_eq!(
+            (
+                account.access_token.as_str(),
+                account.refresh_token.as_str()
+            ),
+            ("a2", "r")
+        );
+        assert!(
+            account.store_tokens("a2".into(), "r2".into()),
+            "basta con que cambie uno"
+        );
         assert_eq!(account.refresh_token, "r2");
     }
 
@@ -2233,22 +2499,39 @@ mod tests {
             (d.server, d.key) = ("rtmps://servidor/app".into(), "clave".into());
         }
         assert_eq!(config.stream_bitrate(Canvas::Main), 10_000);
-        config.destinations.iter_mut().find(|d| d.platform == Platform::Kick).unwrap().enabled = true;
+        config
+            .destinations
+            .iter_mut()
+            .find(|d| d.platform == Platform::Kick)
+            .unwrap()
+            .enabled = true;
         assert_eq!(config.stream_bitrate(Canvas::Main), 8_000);
-        assert_eq!(config.stream_bitrate(Canvas::Vertical), config.vertical.bitrate_kbps, "cada lienzo, los suyos");
+        assert_eq!(
+            config.stream_bitrate(Canvas::Vertical),
+            config.vertical.bitrate_kbps,
+            "cada lienzo, los suyos"
+        );
     }
 
     #[test]
     fn twitch_test_mode_key() {
         let mut d = Destination::new(Platform::Twitch);
         d.key = " live_abc ".into();
-        assert_eq!(d.for_stream().key, " live_abc ", "sin modo prueba no cambia");
+        assert_eq!(
+            d.for_stream().key,
+            " live_abc ",
+            "sin modo prueba no cambia"
+        );
         d.bandwidth_test = true;
         assert_eq!(d.for_stream().key, "live_abc?bandwidthtest=true");
         d.key = "live_abc?foo=1".into();
         assert_eq!(d.for_stream().key, "live_abc?foo=1&bandwidthtest=true");
         d.key = "live_abc?bandwidthtest=true".into();
-        assert_eq!(d.for_stream().key, "live_abc?bandwidthtest=true", "no se duplica");
+        assert_eq!(
+            d.for_stream().key,
+            "live_abc?bandwidthtest=true",
+            "no se duplica"
+        );
         let mut k = Destination::new(Platform::Kick);
         k.key = "x".into();
         k.bandwidth_test = true;
@@ -2277,7 +2560,11 @@ mod tests {
         let old = |source: &mut Source| {
             source.kind = SourceKind::Chat(ChatOverlayStyle { size: 34.0 });
             source.set_geometry(Canvas::Main, old_chat_rect(main.0, main.1), Crop::default());
-            source.set_geometry(Canvas::Vertical, old_chat_rect(vertical.0, vertical.1), Crop::default());
+            source.set_geometry(
+                Canvas::Vertical,
+                old_chat_rect(vertical.0, vertical.1),
+                Crop::default(),
+            );
         };
         let mut untouched = cfg.new_source("Chat", SourceKind::Chat(Default::default()));
         old(&mut untouched);
@@ -2285,17 +2572,37 @@ mod tests {
         moved.x += 10.0;
         cfg.scenes[0].sources = vec![untouched, moved];
         cfg.normalize();
-        let [default, custom] = &cfg.scenes[0].sources[..] else { panic!() };
+        let [default, custom] = &cfg.scenes[0].sources[..] else {
+            panic!()
+        };
         let rect = |l: Layout| (l.x, l.y, l.w, l.h);
-        assert_eq!(rect(default.layout(Canvas::Main)), chat_rect(main.0, main.1));
-        assert_eq!(rect(default.layout(Canvas::Vertical)), chat_rect(vertical.0, vertical.1));
+        assert_eq!(
+            rect(default.layout(Canvas::Main)),
+            chat_rect(main.0, main.1)
+        );
+        assert_eq!(
+            rect(default.layout(Canvas::Vertical)),
+            chat_rect(vertical.0, vertical.1)
+        );
         assert_eq!(default.layout(Canvas::Main).w, 960.0, "la mitad del ancho");
         let v = default.layout(Canvas::Vertical);
-        assert_eq!((v.x + v.w / 2.0, v.y + v.h / 2.0), (540.0, 960.0), "centrada en vertical");
+        assert_eq!(
+            (v.x + v.w / 2.0, v.y + v.h / 2.0),
+            (540.0, 960.0),
+            "centrada en vertical"
+        );
         // Movida a mano en horizontal: se respeta; en vertical seguía por defecto.
         assert_eq!(custom.x, old_chat_rect(main.0, main.1).0 + 10.0);
-        assert_eq!(rect(custom.layout(Canvas::Vertical)), chat_rect(vertical.0, vertical.1));
-        assert!(cfg.scenes[0].sources.iter().all(|s| s.kind == SourceKind::Chat(ChatOverlayStyle::default())));
+        assert_eq!(
+            rect(custom.layout(Canvas::Vertical)),
+            chat_rect(vertical.0, vertical.1)
+        );
+        assert!(
+            cfg.scenes[0]
+                .sources
+                .iter()
+                .all(|s| s.kind == SourceKind::Chat(ChatOverlayStyle::default()))
+        );
     }
 
     const FULL_HD: (f32, f32) = (1920.0, 1080.0);
@@ -2303,7 +2610,14 @@ mod tests {
     #[test]
     fn video_source_defaults_to_looping_with_sound() {
         let kind: SourceKind = serde_json::from_str(r#"{"Video":{"path":"/clip.mp4"}}"#).unwrap();
-        assert_eq!(kind, SourceKind::Video { path: "/clip.mp4".into(), looping: true, muted: false });
+        assert_eq!(
+            kind,
+            SourceKind::Video {
+                path: "/clip.mp4".into(),
+                looping: true,
+                muted: false
+            }
+        );
         assert_eq!(kind.type_label(), "Vídeo");
         assert!(kind.supports_crop());
     }
@@ -2318,9 +2632,14 @@ mod tests {
         let broken = br#"{"destinations":[{"id":1,"platform":"Desconocida"}]}"#;
         std::fs::write(&path, broken).unwrap();
         let config = Config::load();
-        assert_eq!(config.scenes.len(), 1, "arranca con la configuración por defecto");
+        assert_eq!(
+            config.scenes.len(),
+            1,
+            "arranca con la configuración por defecto"
+        );
         config.save().unwrap();
-        let backups: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap()
+        let backups: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
             .filter_map(|e| e.ok())
             .filter(|e| e.file_name().to_string_lossy().contains("unreadable"))
             .collect();
@@ -2330,14 +2649,33 @@ mod tests {
 
     #[test]
     fn crop_is_clamped_to_the_image() {
-        let crop = Crop { left: -5.0, top: 10.4, right: 5000.0, bottom: 1200.0 }.clamped(FULL_HD);
-        assert_eq!(crop, Crop { left: 0.0, top: 10.0, right: 1912.0, bottom: 1062.0 });
+        let crop = Crop {
+            left: -5.0,
+            top: 10.4,
+            right: 5000.0,
+            bottom: 1200.0,
+        }
+        .clamped(FULL_HD);
+        assert_eq!(
+            crop,
+            Crop {
+                left: 0.0,
+                top: 10.0,
+                right: 1912.0,
+                bottom: 1062.0
+            }
+        );
         assert_eq!(crop.visible(FULL_HD), (MIN_VISIBLE, MIN_VISIBLE));
     }
 
     #[test]
     fn crop_uv_covers_the_visible_region() {
-        let crop = Crop { left: 480.0, top: 270.0, right: 480.0, bottom: 0.0 };
+        let crop = Crop {
+            left: 480.0,
+            top: 270.0,
+            right: 480.0,
+            bottom: 0.0,
+        };
         assert_eq!(crop.uv(FULL_HD), [0.25, 0.25, 0.75, 1.0]);
         assert_eq!(Crop::default().uv(FULL_HD), [0.0, 0.0, 1.0, 1.0]);
     }
@@ -2346,27 +2684,63 @@ mod tests {
     fn recrop_keeps_scale_and_position() {
         // Pantalla 1920×1080 dibujada a la mitad en (100, 100).
         let rect = (100.0, 100.0, 960.0, 540.0);
-        let crop = Crop { left: 200.0, top: 100.0, right: 0.0, bottom: 0.0 };
-        assert_eq!(Crop::default().recrop_rect(crop, rect, FULL_HD), (200.0, 150.0, 860.0, 490.0));
+        let crop = Crop {
+            left: 200.0,
+            top: 100.0,
+            right: 0.0,
+            bottom: 0.0,
+        };
+        assert_eq!(
+            Crop::default().recrop_rect(crop, rect, FULL_HD),
+            (200.0, 150.0, 860.0, 490.0)
+        );
         // Deshacer el recorte devuelve la caja original.
-        assert_eq!(crop.recrop_rect(Crop::default(), (200.0, 150.0, 860.0, 490.0), FULL_HD), rect);
+        assert_eq!(
+            crop.recrop_rect(Crop::default(), (200.0, 150.0, 860.0, 490.0), FULL_HD),
+            rect
+        );
     }
 
     #[test]
     fn recrop_ignores_letterboxing_of_the_box() {
         // Caja más ancha que la imagen: el contenido (16:9) va centrado con barras.
         let rect = (0.0, 0.0, 1920.0, 540.0);
-        let crop = Crop { right: 960.0, ..Crop::default() };
-        assert_eq!(Crop::default().recrop_rect(crop, rect, FULL_HD), (480.0, 0.0, 480.0, 540.0));
+        let crop = Crop {
+            right: 960.0,
+            ..Crop::default()
+        };
+        assert_eq!(
+            Crop::default().recrop_rect(crop, rect, FULL_HD),
+            (480.0, 0.0, 480.0, 540.0)
+        );
     }
 
     #[test]
     fn set_crop_without_native_size_only_stores_it() {
-        let mut source = Source::new("Cámara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
+        let mut source = Source::new(
+            "Cámara",
+            SourceKind::Camera {
+                device_id: String::new(),
+            },
+            (1920, 1080),
+        );
         let rect = source.rect();
-        source.set_crop(Crop { left: 10.6, top: -3.0, ..Crop::default() }, None);
+        source.set_crop(
+            Crop {
+                left: 10.6,
+                top: -3.0,
+                ..Crop::default()
+            },
+            None,
+        );
         assert_eq!(source.rect(), rect);
-        assert_eq!(source.crop, Crop { left: 11.0, ..Crop::default() });
+        assert_eq!(
+            source.crop,
+            Crop {
+                left: 11.0,
+                ..Crop::default()
+            }
+        );
     }
 
     #[test]
@@ -2394,39 +2768,79 @@ mod tests {
     #[test]
     fn screen_sources_follow_their_display_uuid() {
         let screen = |display_id, uuid: Option<&str>| {
-            let kind = SourceKind::Display { display_id, show_cursor: true, uuid: uuid.map(Into::into) };
+            let kind = SourceKind::Display {
+                display_id,
+                show_cursor: true,
+                uuid: uuid.map(Into::into),
+            };
             Source::new("Pantalla", kind, (1920, 1080))
         };
-        let displays = [(1, "MAIN".to_string()), (9, "AAAA-MSI".to_string()), (3, "BBBB-MSI".to_string())];
+        let displays = [
+            (1, "MAIN".to_string()),
+            (9, "AAAA-MSI".to_string()),
+            (3, "BBBB-MSI".to_string()),
+        ];
 
         let mut moved = screen(2, Some("aaaa-msi"));
         assert!(moved.sync_display(&displays));
-        assert_eq!(moved.kind, screen(9, Some("aaaa-msi")).kind, "toma el id nuevo y conserva el UUID");
+        assert_eq!(
+            moved.kind,
+            screen(9, Some("aaaa-msi")).kind,
+            "toma el id nuevo y conserva el UUID"
+        );
         assert!(!moved.sync_display(&displays), "ya al día");
 
         let mut gone = screen(5, Some("CCCC"));
-        assert!(!gone.sync_display(&displays), "desconectada: se queda como estaba");
+        assert!(
+            !gone.sync_display(&displays),
+            "desconectada: se queda como estaba"
+        );
 
         let mut legacy = screen(3, None);
         assert!(legacy.sync_display(&displays));
-        assert_eq!(legacy.kind, screen(3, Some("BBBB-MSI")).kind, "las antiguas toman el UUID de su pantalla");
+        assert_eq!(
+            legacy.kind,
+            screen(3, Some("BBBB-MSI")).kind,
+            "las antiguas toman el UUID de su pantalla"
+        );
         let mut legacy_gone = screen(2, None);
-        assert!(!legacy_gone.sync_display(&displays), "sin su pantalla no se adivina cuál era");
+        assert!(
+            !legacy_gone.sync_display(&displays),
+            "sin su pantalla no se adivina cuál era"
+        );
 
         // Las configuraciones de antes no tienen `uuid`.
         let mut json = serde_json::to_value(screen(2, None)).unwrap();
-        assert!(json["kind"].to_string().contains("display_id") && !json["kind"].to_string().contains("uuid"));
-        json["kind"].as_object_mut().unwrap().values_mut().for_each(|v| {
-            v.as_object_mut().map(|o| o.remove("uuid"));
-        });
+        assert!(
+            json["kind"].to_string().contains("display_id")
+                && !json["kind"].to_string().contains("uuid")
+        );
+        json["kind"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .for_each(|v| {
+                v.as_object_mut().map(|o| o.remove("uuid"));
+            });
         let loaded: Source = serde_json::from_value(json).unwrap();
         assert_eq!(loaded.kind, screen(2, None).kind);
     }
 
     #[test]
     fn old_configs_load_without_crop() {
-        let mut source = Source::new("Pantalla", SourceKind::Display { display_id: 1, show_cursor: true, uuid: None }, (1920, 1080));
-        source.crop = Crop { left: 4.0, ..Crop::default() };
+        let mut source = Source::new(
+            "Pantalla",
+            SourceKind::Display {
+                display_id: 1,
+                show_cursor: true,
+                uuid: None,
+            },
+            (1920, 1080),
+        );
+        source.crop = Crop {
+            left: 4.0,
+            ..Crop::default()
+        };
         let mut json = serde_json::to_value(&source).unwrap();
         json.as_object_mut().unwrap().remove("crop");
         let loaded: Source = serde_json::from_value(json).unwrap();
@@ -2440,9 +2854,19 @@ mod canvas_tests {
 
     #[test]
     fn layouts_are_per_canvas() {
-        let mut source = Source::new("Cámara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
+        let mut source = Source::new(
+            "Cámara",
+            SourceKind::Camera {
+                device_id: String::new(),
+            },
+            (1920, 1080),
+        );
         let main = source.layout(Canvas::Main);
-        assert_eq!(source.layout(Canvas::Vertical), main, "sin posición vertical se usa la principal");
+        assert_eq!(
+            source.layout(Canvas::Vertical),
+            main,
+            "sin posición vertical se usa la principal"
+        );
 
         let mut view = source.view(Canvas::Vertical);
         view.set_rect((10.0, 20.0, 300.0, 400.0));
@@ -2451,17 +2875,40 @@ mod canvas_tests {
         source.apply_view(Canvas::Vertical, view);
         assert_eq!(source.layout(Canvas::Main), main, "el principal no cambia");
         let vertical = source.layout(Canvas::Vertical);
-        assert_eq!((vertical.x, vertical.y, vertical.w, vertical.h, vertical.visible), (10.0, 20.0, 300.0, 400.0, false));
+        assert_eq!(
+            (
+                vertical.x,
+                vertical.y,
+                vertical.w,
+                vertical.h,
+                vertical.visible
+            ),
+            (10.0, 20.0, 300.0, 400.0, false)
+        );
         assert_eq!(source.name, "Cara", "el resto de cambios van a la fuente");
     }
 
     #[test]
     fn normalize_repairs_both_layouts_and_ids() {
         let mut config = Config::default();
-        let mut source = Source::new("Cámara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
+        let mut source = Source::new(
+            "Cámara",
+            SourceKind::Camera {
+                device_id: String::new(),
+            },
+            (1920, 1080),
+        );
         (source.x, source.w, source.crop.left) = (f32::NAN, 0.0, -5.0);
-        let crop = Crop { top: f32::NAN, ..Crop::default() };
-        source.vertical = Some(Layout { x: 1e9, h: f32::INFINITY, crop, ..source.layout(Canvas::Main) });
+        let crop = Crop {
+            top: f32::NAN,
+            ..Crop::default()
+        };
+        source.vertical = Some(Layout {
+            x: 1e9,
+            h: f32::INFINITY,
+            crop,
+            ..source.layout(Canvas::Main)
+        });
         source.id = config.scenes[0].id;
         config.scenes[0].sources.push(source);
         config.normalize();
@@ -2470,25 +2917,50 @@ mod canvas_tests {
         let main = source.layout(Canvas::Main);
         assert_eq!((main.x, main.w, main.crop.left), (0.0, 1.0, 0.0));
         let vertical = source.layout(Canvas::Vertical);
-        assert_eq!((vertical.x, vertical.h, vertical.crop.top), (32768.0, 64.0, 0.0));
+        assert_eq!(
+            (vertical.x, vertical.h, vertical.crop.top),
+            (32768.0, 64.0, 0.0)
+        );
     }
 
     #[test]
     fn vertical_layouts_fit_the_main_canvas() {
         let mut config = Config::default();
-        let mut source = Source::new("Pantalla", SourceKind::Display { display_id: 1, show_cursor: true, uuid: None }, (1920, 1080));
+        let mut source = Source::new(
+            "Pantalla",
+            SourceKind::Display {
+                display_id: 1,
+                show_cursor: true,
+                uuid: None,
+            },
+            (1920, 1080),
+        );
         source.set_rect((960.0, 540.0, 960.0, 540.0));
         config.scenes[0].sources.push(source);
         config.ensure_vertical_layouts();
-        assert!(config.scenes[0].sources[0].vertical.is_none(), "sólo con el vertical activado");
+        assert!(
+            config.scenes[0].sources[0].vertical.is_none(),
+            "sólo con el vertical activado"
+        );
         config.vertical.enabled = true;
         config.ensure_vertical_layouts();
         let layout = config.scenes[0].sources[0].vertical.unwrap();
-        assert_eq!((layout.x, layout.y, layout.w, layout.h), (540.0, 960.0, 540.0, 304.0));
+        assert_eq!(
+            (layout.x, layout.y, layout.w, layout.h),
+            (540.0, 960.0, 540.0, 304.0)
+        );
 
         // Las fuentes nuevas llevan su posición por defecto en cada lienzo.
-        let camera = config.new_source("Cámara", SourceKind::Camera { device_id: String::new() });
-        assert_eq!(camera.rect(), Source::new("", camera.kind.clone(), (1920, 1080)).rect());
+        let camera = config.new_source(
+            "Cámara",
+            SourceKind::Camera {
+                device_id: String::new(),
+            },
+        );
+        assert_eq!(
+            camera.rect(),
+            Source::new("", camera.kind.clone(), (1920, 1080)).rect()
+        );
         let vertical = camera.layout(Canvas::Vertical);
         assert!(vertical.x + vertical.w <= 1080.0 && vertical.y + vertical.h <= 1920.0);
         let projected = config.scenes[0].for_canvas(Canvas::Vertical);
@@ -2498,12 +2970,20 @@ mod canvas_tests {
     #[test]
     fn destinations_use_the_vertical_canvas_only_when_enabled() {
         let mut config = Config::default();
-        let tiktok = config.destinations.iter().find(|d| d.platform == Platform::TikTok).unwrap().clone();
+        let tiktok = config
+            .destinations
+            .iter()
+            .find(|d| d.platform == Platform::TikTok)
+            .unwrap()
+            .clone();
         assert_eq!(tiktok.canvas, Canvas::Vertical);
         assert_eq!(config.dest_canvas(&tiktok), Canvas::Main);
         config.vertical.enabled = true;
         assert_eq!(config.dest_canvas(&tiktok), Canvas::Vertical);
-        assert_eq!(config.canvas_bitrate(Canvas::Vertical), config.vertical.bitrate_kbps);
+        assert_eq!(
+            config.canvas_bitrate(Canvas::Vertical),
+            config.vertical.bitrate_kbps
+        );
     }
 
     #[test]
@@ -2511,12 +2991,22 @@ mod canvas_tests {
         let mut config = Config::default();
         let main_id = config.primary_destination(Platform::YouTube).unwrap().id;
         let vertical = config.add_vertical_destination(Platform::YouTube);
-        assert_eq!((vertical.name.as_str(), vertical.canvas, vertical.enabled), ("YouTube vertical", Canvas::Vertical, false));
+        assert_eq!(
+            (vertical.name.as_str(), vertical.canvas, vertical.enabled),
+            ("YouTube vertical", Canvas::Vertical, false)
+        );
         assert!(vertical.needs_vertical());
         // Va justo detrás del YouTube principal, que sigue siendo el vinculado a la cuenta.
-        let ix = config.destinations.iter().position(|d| d.id == vertical.id).unwrap();
+        let ix = config
+            .destinations
+            .iter()
+            .position(|d| d.id == vertical.id)
+            .unwrap();
         assert_eq!(config.destinations[ix - 1].id, main_id);
-        assert_eq!(config.primary_destination(Platform::YouTube).unwrap().id, main_id);
+        assert_eq!(
+            config.primary_destination(Platform::YouTube).unwrap().id,
+            main_id
+        );
         // Las plataformas verticales no dependen del interruptor.
         assert!(!Destination::new(Platform::TikTok).needs_vertical());
     }
@@ -2524,46 +3014,104 @@ mod canvas_tests {
     #[test]
     fn saved_profiles_get_new_platforms_before_custom_destinations() {
         let mut config = Config::default();
-        config.destinations.retain(|d| d.platform != Platform::Facebook);
+        config
+            .destinations
+            .retain(|d| d.platform != Platform::Facebook);
         let custom = Destination::new(Platform::Custom);
         config.destinations.push(custom.clone());
         config.normalize();
-        let facebook = config.destinations.iter().position(|d| d.platform == Platform::Facebook).unwrap();
+        let facebook = config
+            .destinations
+            .iter()
+            .position(|d| d.platform == Platform::Facebook)
+            .unwrap();
         assert!(!config.destinations[facebook].enabled);
-        assert_eq!(config.destinations[facebook].server, "rtmps://live-api-s.facebook.com:443/rtmp");
-        assert_eq!(config.destinations[facebook + 1].id, custom.id, "antes de los personalizados");
+        assert_eq!(
+            config.destinations[facebook].server,
+            "rtmps://live-api-s.facebook.com:443/rtmp"
+        );
+        assert_eq!(
+            config.destinations[facebook + 1].id,
+            custom.id,
+            "antes de los personalizados"
+        );
         let before = config.destinations.len();
         config.normalize();
         assert_eq!(config.destinations.len(), before, "no se duplica");
-        assert_eq!(Config::default().destinations.len(), Platform::ALL.len() - 1, "sin personalizado de serie");
+        assert_eq!(
+            Config::default().destinations.len(),
+            Platform::ALL.len() - 1,
+            "sin personalizado de serie"
+        );
     }
 
     #[test]
     fn old_configs_load_without_new_fields() {
-        let source = Source::new("Pantalla", SourceKind::Display { display_id: 1, show_cursor: true, uuid: None }, (1920, 1080));
+        let source = Source::new(
+            "Pantalla",
+            SourceKind::Display {
+                display_id: 1,
+                show_cursor: true,
+                uuid: None,
+            },
+            (1920, 1080),
+        );
         let json = serde_json::to_value(&source).unwrap();
-        assert!(json.get("vertical").is_none() && json.get("effects").is_none(), "no se guardan si no se usan");
+        assert!(
+            json.get("vertical").is_none() && json.get("effects").is_none(),
+            "no se guardan si no se usan"
+        );
         let loaded: Source = serde_json::from_value(json).unwrap();
         assert_eq!(loaded.effects, Effects::default());
-        let dest: Destination =
-            serde_json::from_str(r#"{"id":1,"platform":"Twitch","name":"Twitch","enabled":true,"server":"s","key":"k"}"#).unwrap();
+        let dest: Destination = serde_json::from_str(
+            r#"{"id":1,"platform":"Twitch","name":"Twitch","enabled":true,"server":"s","key":"k"}"#,
+        )
+        .unwrap();
         assert_eq!(dest.canvas, Canvas::Main);
         let config: Config = serde_json::from_str("{}").unwrap();
         assert_eq!(config.transition, TransitionSettings::default());
         assert!(!config.vertical.enabled && config.output.dynamic_bitrate);
-        assert!(config.hide_notifications, "los avisos se ocultan por defecto, también en configuraciones de antes");
-        assert!(config.check_updates, "se buscan versiones nuevas por defecto");
-        assert_eq!(config.last_version, "0.4.0", "un perfil de antes viene de la 0.4.0 o de una anterior");
-        assert_eq!(Config::default().last_version, env!("CARGO_PKG_VERSION"), "uno nuevo, de esta");
+        assert!(
+            config.hide_notifications,
+            "los avisos se ocultan por defecto, también en configuraciones de antes"
+        );
+        assert!(
+            config.check_updates,
+            "se buscan versiones nuevas por defecto"
+        );
+        assert_eq!(
+            config.last_version, "0.4.0",
+            "un perfil de antes viene de la 0.4.0 o de una anterior"
+        );
+        assert_eq!(
+            Config::default().last_version,
+            env!("CARGO_PKG_VERSION"),
+            "uno nuevo, de esta"
+        );
     }
 
     #[test]
     fn browser_urls_are_normalized() {
-        let url = |u: &str| BrowserSource { url: u.into(), ..BrowserSource::default() }.resolved_url();
+        let url = |u: &str| {
+            BrowserSource {
+                url: u.into(),
+                ..BrowserSource::default()
+            }
+            .resolved_url()
+        };
         assert_eq!(url(""), None);
-        assert_eq!(url("streamlabs.com/alert"), Some("https://streamlabs.com/alert".into()));
-        assert_eq!(url("http://localhost:3000"), Some("http://localhost:3000".into()));
-        assert_eq!(url("/Users/yo/overlay.html"), Some("file:///Users/yo/overlay.html".into()));
+        assert_eq!(
+            url("streamlabs.com/alert"),
+            Some("https://streamlabs.com/alert".into())
+        );
+        assert_eq!(
+            url("http://localhost:3000"),
+            Some("http://localhost:3000".into())
+        );
+        assert_eq!(
+            url("/Users/yo/overlay.html"),
+            Some("file:///Users/yo/overlay.html".into())
+        );
         assert!(url("~/overlay.html").unwrap().starts_with("file:///"));
     }
 
@@ -2591,7 +3139,10 @@ mod countdown_tests {
 
     #[core::prelude::v1::test]
     fn start_pause_resume_and_finish() {
-        let mut c = Countdown { duration_secs: 10, ..Countdown::default() };
+        let mut c = Countdown {
+            duration_secs: 10,
+            ..Countdown::default()
+        };
         assert_eq!(c.display_text(0), "00:10");
         c.start(1_000);
         assert!(c.is_running(1_000));
@@ -2599,10 +3150,20 @@ mod countdown_tests {
         assert_eq!(c.remaining_secs(1_500), 10);
         assert_eq!(c.display_text(2_000), "00:09");
         c.pause(4_000);
-        assert_eq!(c.state, CountdownState::Paused { remaining_ms: 7_000 });
+        assert_eq!(
+            c.state,
+            CountdownState::Paused {
+                remaining_ms: 7_000
+            }
+        );
         assert_eq!(c.display_text(60_000), "00:07", "en pausa no avanza");
         c.toggle(100_000);
-        assert_eq!(c.state, CountdownState::Running { ends_at_ms: 107_000 });
+        assert_eq!(
+            c.state,
+            CountdownState::Running {
+                ends_at_ms: 107_000
+            }
+        );
         assert!(c.is_finished(107_000));
         assert!(!c.is_running(107_000));
         assert_eq!(c.display_text(200_000), "00:00");
@@ -2610,16 +3171,28 @@ mod countdown_tests {
         assert_eq!(c.display_text(200_000), "¡Empezamos!");
         // Terminada, «iniciar» vuelve a empezar desde la duración completa.
         c.toggle(300_000);
-        assert_eq!(c.state, CountdownState::Running { ends_at_ms: 310_000 });
+        assert_eq!(
+            c.state,
+            CountdownState::Running {
+                ends_at_ms: 310_000
+            }
+        );
         c.reset();
         assert_eq!(c.display_text(400_000), "00:10");
     }
 
     #[core::prelude::v1::test]
     fn prefix_and_layout_texts() {
-        let mut c = Countdown { duration_secs: 3600, ..Countdown::default() };
+        let mut c = Countdown {
+            duration_secs: 3600,
+            ..Countdown::default()
+        };
         c.style.prefix = "Empezamos en".into();
-        assert_eq!(c.display_text(0), "Empezamos en 1:00:00", "el espacio se añade solo");
+        assert_eq!(
+            c.display_text(0),
+            "Empezamos en 1:00:00",
+            "el espacio se añade solo"
+        );
         c.style.prefix = "Empezamos en ".into();
         assert_eq!(c.display_text(0), "Empezamos en 1:00:00");
         assert_eq!(c.layout_texts(), vec!["Empezamos en 1:00:00".to_string()]);
@@ -2629,8 +3202,11 @@ mod countdown_tests {
 
     #[core::prelude::v1::test]
     fn old_countdowns_load_with_defaults() {
-        let kind: SourceKind = serde_json::from_str(r#"{"Countdown":{"duration_secs":90}}"#).unwrap();
-        let SourceKind::Countdown(c) = kind else { panic!("no es una cuenta atrás") };
+        let kind: SourceKind =
+            serde_json::from_str(r#"{"Countdown":{"duration_secs":90}}"#).unwrap();
+        let SourceKind::Countdown(c) = kind else {
+            panic!("no es una cuenta atrás")
+        };
         assert_eq!(c.duration_secs, 90);
         assert_eq!(c.state, CountdownState::Stopped);
         assert_eq!(c.style, CountdownStyle::default());
@@ -2639,14 +3215,30 @@ mod countdown_tests {
 
     #[core::prelude::v1::test]
     fn on_shown_follows_auto_options() {
-        let paused = CountdownState::Paused { remaining_ms: 4_000 };
+        let paused = CountdownState::Paused {
+            remaining_ms: 4_000,
+        };
         let shown = |auto_start, auto_reset| {
-            let mut c = Countdown { duration_secs: 10, state: paused, auto_start, auto_reset, ..Countdown::default() };
+            let mut c = Countdown {
+                duration_secs: 10,
+                state: paused,
+                auto_start,
+                auto_reset,
+                ..Countdown::default()
+            };
             c.on_shown(1_000);
             c.state
         };
-        assert_eq!(shown(true, true), CountdownState::Running { ends_at_ms: 11_000 }, "desde el principio");
-        assert_eq!(shown(true, false), CountdownState::Running { ends_at_ms: 5_000 }, "reanuda");
+        assert_eq!(
+            shown(true, true),
+            CountdownState::Running { ends_at_ms: 11_000 },
+            "desde el principio"
+        );
+        assert_eq!(
+            shown(true, false),
+            CountdownState::Running { ends_at_ms: 5_000 },
+            "reanuda"
+        );
         assert_eq!(shown(false, true), CountdownState::Stopped);
         assert_eq!(shown(false, false), paused);
     }
@@ -2657,7 +3249,15 @@ mod countdown_tests {
         let dup_id = cfg.scenes[0].id;
         let mut s2 = Scene::new("Segunda");
         s2.id = dup_id;
-        let mut src = Source::new("Texto", SourceKind::Text { text: "x".into(), size: f32::NAN, rgb: 0 }, (1920, 1080));
+        let mut src = Source::new(
+            "Texto",
+            SourceKind::Text {
+                text: "x".into(),
+                size: f32::NAN,
+                rgb: 0,
+            },
+            (1920, 1080),
+        );
         src.id = dup_id;
         src.x = f32::INFINITY;
         src.w = f32::NEG_INFINITY;

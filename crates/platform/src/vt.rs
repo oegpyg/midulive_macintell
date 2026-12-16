@@ -3,7 +3,9 @@
 use objc2_core_foundation::{CFDictionary, CFRetained, CFString, CFType};
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags};
 use objc2_core_video::CVPixelBuffer;
-use objc2_video_toolbox::{VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty};
+use objc2_video_toolbox::{
+    VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty,
+};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -55,7 +57,9 @@ unsafe extern "C-unwind" fn output_callback(
     // suelte durante la llamada (y se suelta después de desmarcar el hilo).
     let output = unsafe { Arc::clone(&*(refcon as *const Arc<Output>)) };
     // SAFETY: VideoToolbox pasa una muestra válida durante la llamada (o nula).
-    let sample = unsafe { sample.as_ref() }.filter(|_| status == 0).ok_or(status);
+    let sample = unsafe { sample.as_ref() }
+        .filter(|_| status == 0)
+        .ok_or(status);
     crate::deliver(&IN_CALLBACK, || output(sample));
 }
 
@@ -96,7 +100,11 @@ impl CompressionSession {
             })
         };
         match session {
-            Some(session) if status == 0 => Ok(Self { session, output, invalidated: Arc::new(AtomicBool::new(false)) }),
+            Some(session) if status == 0 => Ok(Self {
+                session,
+                output,
+                invalidated: Arc::new(AtomicBool::new(false)),
+            }),
             session => {
                 // Una sesión que falló también se suelta, antes que el `output`
                 // al que podría llamar.
@@ -122,7 +130,9 @@ impl CompressionSession {
         // SAFETY: sesión y clave válidas; Copy deja en la salida (un CFTypeRef)
         // el valor con +1 (o nulo).
         let (status, value) = unsafe {
-            crate::cf::create::<CFType>(|value| VTSessionCopyProperty(&self.session, key, None, value.as_ptr().cast()))
+            crate::cf::create::<CFType>(|value| {
+                VTSessionCopyProperty(&self.session, key, None, value.as_ptr().cast())
+            })
         };
         value.filter(|_| status == 0)
     }
@@ -133,11 +143,26 @@ impl CompressionSession {
     }
 
     /// Envía un frame. Su resultado llega al callback.
-    pub fn encode(&self, frame: &CVPixelBuffer, pts: CMTime, duration: CMTime, options: Option<&CFDictionary>) -> i32 {
+    pub fn encode(
+        &self,
+        frame: &CVPixelBuffer,
+        pts: CMTime,
+        duration: CMTime,
+        options: Option<&CFDictionary>,
+    ) -> i32 {
         let mut flags = VTEncodeInfoFlags(0);
         // SAFETY: frame y opciones válidos; sin `sourceFrameRefcon` (nulo) y
         // con salida de flags local.
-        unsafe { self.session.encode_frame(frame, pts, duration, options, std::ptr::null_mut(), &mut flags) }
+        unsafe {
+            self.session.encode_frame(
+                frame,
+                pts,
+                duration,
+                options,
+                std::ptr::null_mut(),
+                &mut flags,
+            )
+        }
     }
 
     /// Codifica un frame que no llega al callback y espera a que termine: el
@@ -146,7 +171,16 @@ impl CompressionSession {
     pub fn warm_up(&self, frame: &CVPixelBuffer, pts: CMTime, duration: CMTime) -> i32 {
         // SAFETY: frame válido; el marcador es la dirección de un estático y
         // sólo se compara (nunca se lee ni se escribe a través de él).
-        let status = unsafe { self.session.encode_frame(frame, pts, duration, None, warmup_marker(), std::ptr::null_mut()) };
+        let status = unsafe {
+            self.session.encode_frame(
+                frame,
+                pts,
+                duration,
+                None,
+                warmup_marker(),
+                std::ptr::null_mut(),
+            )
+        };
         if status != 0 {
             return status;
         }
@@ -184,7 +218,12 @@ impl Teardown {
         // que bloquearía indefinidamente si VTEncoderXPCService quedó colgado.
         unsafe {
             if !self.invalidated {
-                let all = CMTime { value: 0, timescale: 0, flags: CMTimeFlags(0), epoch: 0 };
+                let all = CMTime {
+                    value: 0,
+                    timescale: 0,
+                    flags: CMTimeFlags(0),
+                    epoch: 0,
+                };
                 self.session.complete_frames(all);
             }
             self.session.invalidate();

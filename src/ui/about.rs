@@ -7,7 +7,9 @@
 
 use crate::i18n::tr;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -23,7 +25,12 @@ pub fn open(window: &mut Window, cx: &mut App) {
 fn body(cx: &App) -> Div {
     let theme = cx.theme();
     let link = |id: &'static str, label: &'static str, url: String| {
-        Button::new(id).xsmall().ghost().icon(IconName::ExternalLink).label(label).on_click(move |_, _, cx| cx.open_url(&url))
+        Button::new(id)
+            .xsmall()
+            .ghost()
+            .icon(IconName::ExternalLink)
+            .label(label)
+            .on_click(move |_, _, cx| cx.open_url(&url))
     };
     v_flex()
         .gap_3()

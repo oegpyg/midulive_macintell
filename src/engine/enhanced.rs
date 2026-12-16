@@ -9,6 +9,7 @@ use crate::config::{Canvas, EncoderKind, H264Profile};
 use crate::i18n::tr;
 use crate::twitch::http::{self, Body};
 use anyhow::{Context, Result, bail};
+use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::VecDeque;
@@ -22,7 +23,10 @@ pub enum EnhancedState {
     /// Pidiendo la configuración a Twitch.
     Preparing,
     /// Emitiendo estas calidades (y el aviso de Twitch, si lo hay).
-    Active { summary: String, warning: Option<String> },
+    Active {
+        summary: String,
+        warning: Option<String>,
+    },
     /// No se pudo: Twitch recibe la emisión normal. Motivo.
     Fallback(String),
 }
@@ -59,7 +63,13 @@ impl Plan {
     pub fn summary(&self) -> String {
         self.tracks
             .iter()
-            .map(|t| format!("{}p {}", t.width.min(t.height), if t.kind.is_hevc() { "HEVC" } else { "H.264" }))
+            .map(|t| {
+                format!(
+                    "{}p {}",
+                    t.width.min(t.height),
+                    if t.kind.is_hevc() { "HEVC" } else { "H.264" }
+                )
+            })
             .collect::<Vec<_>>()
             .join(" · ")
     }
@@ -77,12 +87,19 @@ pub struct CanvasInfo {
 /// Pide la configuración a Twitch (bloquea: llamar fuera del hilo de la UI).
 pub fn request(key: &str, canvases: &[CanvasInfo]) -> Result<Plan> {
     let body = post_body(key, canvases);
-    let response = http::request("POST", CONFIG_URL, &[], Body::Json(&body))
-        .context(tr("No se pudo pedir la configuración a Twitch", "Could not request the configuration from Twitch"))?;
+    let response = http::request("POST", CONFIG_URL, &[], Body::Json(&body)).context(tr(
+        "No se pudo pedir la configuración a Twitch",
+        "Could not request the configuration from Twitch",
+    ))?;
     if !response.ok() {
         bail!(
             "{}",
-            trf!("Twitch respondió {}: {}", "Twitch responded {}: {}", response.status, response.error_message())
+            trf!(
+                "Twitch respondió {}: {}",
+                "Twitch responded {}: {}",
+                response.status,
+                response.error_message()
+            )
         );
     }
     let config: Config = response.json()?;
@@ -90,9 +107,23 @@ pub fn request(key: &str, canvases: &[CanvasInfo]) -> Result<Plan> {
 }
 
 fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
-    let cpu = sysctl_string("machdep.cpu.brand_string").unwrap_or_else(|| "Apple Silicon".into());
+    let fallback_cpu = if cfg!(target_arch = "aarch64") {
+        "Apple Silicon"
+    } else {
+        "Unknown CPU"
+    };
+    let cpu = sysctl_string("machdep.cpu.brand_string").unwrap_or_else(|| fallback_cpu.into());
+    let (gpu_model, gpu_vendor_id) = MTLCreateSystemDefaultDevice()
+        .map(|device| {
+            let model = device.name().to_string();
+            let vendor_id = gpu_vendor_id(&model);
+            (model, vendor_id)
+        })
+        .unwrap_or_else(|| ("Unknown GPU".into(), 0));
     let total = sysctl_u64("hw.memsize").unwrap_or(0);
-    let free = sysctl_u64("vm.page_free_count").unwrap_or(0).saturating_mul(sysctl_u64("hw.pagesize").unwrap_or(16384));
+    let free = sysctl_u64("vm.page_free_count")
+        .unwrap_or(0)
+        .saturating_mul(sysctl_u64("hw.pagesize").unwrap_or(16384));
     let (os_version_string, release) = objc2::rc::autoreleasepool(|_| {
         let info = objc2_foundation::NSProcessInfo::processInfo();
         let version = info.operatingSystemVersion();
@@ -132,10 +163,9 @@ fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
                 "arm": cfg!(target_arch = "aarch64"),
                 "armEmulation": false,
             },
-            // Apple Silicon: la GPU es la del SoC (vendor_id 0x106b es Apple).
             "gpu": [{
-                "model": cpu,
-                "vendor_id": 0x106b,
+                "model": gpu_model,
+                "vendor_id": gpu_vendor_id,
                 "device_id": 0,
                 "dedicated_video_memory": 0,
                 "shared_system_memory": 0,
@@ -160,6 +190,19 @@ fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
             })).collect::<Vec<_>>(),
         },
     })
+}
+
+fn gpu_vendor_id(model: &str) -> u32 {
+    let model = model.to_ascii_lowercase();
+    if model.contains("apple") {
+        0x106b
+    } else if model.contains("amd") || model.contains("radeon") {
+        0x1002
+    } else if model.contains("intel") {
+        0x8086
+    } else {
+        0
+    }
 }
 
 // ---------- Respuesta ----------
@@ -237,8 +280,16 @@ fn strip_html(html: &str) -> String {
 }
 
 fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan> {
-    let message = config.status.as_ref().and_then(|s| s.html_en_us.as_deref()).map(strip_html);
-    let result = config.status.as_ref().map(|s| s.result.as_str()).unwrap_or("success");
+    let message = config
+        .status
+        .as_ref()
+        .and_then(|s| s.html_en_us.as_deref())
+        .map(strip_html);
+    let result = config
+        .status
+        .as_ref()
+        .map(|s| s.result.as_str())
+        .unwrap_or("success");
     match result {
         "error" => bail!(
             "{}",
@@ -249,21 +300,51 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
             .into())
         ),
         "warning" if config.encoder_configurations.is_empty() => {
-            bail!("{}", message.unwrap_or_else(|| tr("Twitch no ha devuelto calidades", "Twitch returned no qualities").into()))
+            bail!(
+                "{}",
+                message.unwrap_or_else(|| tr(
+                    "Twitch no ha devuelto calidades",
+                    "Twitch returned no qualities"
+                )
+                .into())
+            )
         }
         _ => {}
     }
     if config.encoder_configurations.is_empty() {
-        bail!("{}", tr("Twitch no ha devuelto calidades que codificar", "Twitch returned no qualities to encode"));
+        bail!(
+            "{}",
+            tr(
+                "Twitch no ha devuelto calidades que codificar",
+                "Twitch returned no qualities to encode"
+            )
+        );
     }
     // RTMPS si lo ofrece (Midulive cifra igual que con la ingesta normal).
     let endpoint = ["RTMPS", "RTMP"]
         .iter()
-        .find_map(|p| config.ingest_endpoints.iter().find(|e| e.protocol.eq_ignore_ascii_case(p)))
-        .context(tr("Twitch no ha devuelto servidor de ingesta", "Twitch returned no ingest server"))?;
-    let server = endpoint.url_template.split("/{stream_key}").next().unwrap_or_default().trim_end_matches('/');
+        .find_map(|p| {
+            config
+                .ingest_endpoints
+                .iter()
+                .find(|e| e.protocol.eq_ignore_ascii_case(p))
+        })
+        .context(tr(
+            "Twitch no ha devuelto servidor de ingesta",
+            "Twitch returned no ingest server",
+        ))?;
+    let server = endpoint
+        .url_template
+        .split("/{stream_key}")
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('/');
     super::rtmp::parse_url(server)?;
-    let key = endpoint.authentication.as_deref().filter(|a| !a.is_empty()).unwrap_or(user_key);
+    let key = endpoint
+        .authentication
+        .as_deref()
+        .filter(|a| !a.is_empty())
+        .unwrap_or(user_key);
     let key = with_config_id(key, user_key, &config.meta.config_id);
 
     let mut tracks = Vec::with_capacity(config.encoder_configurations.len());
@@ -278,7 +359,13 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
                 )
             );
         };
-        let kind = encoder_kind(&e.kind).with_context(|| trf!("Codificador no soportado: {}", "Unsupported encoder: {}", e.kind))?;
+        let kind = encoder_kind(&e.kind).with_context(|| {
+            trf!(
+                "Codificador no soportado: {}",
+                "Unsupported encoder: {}",
+                e.kind
+            )
+        })?;
         let fps = e
             .framerate
             .as_ref()
@@ -295,7 +382,13 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
             );
         }
         if e.width == 0 || e.height == 0 || e.settings.bitrate == 0 {
-            bail!("{}", tr("Configuración de calidad incompleta", "Incomplete quality configuration"));
+            bail!(
+                "{}",
+                tr(
+                    "Configuración de calidad incompleta",
+                    "Incomplete quality configuration"
+                )
+            );
         }
         tracks.push(TrackPlan {
             canvas: canvas.canvas,
@@ -316,7 +409,12 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
         bail!("{}", tr("Demasiadas calidades", "Too many qualities"));
     }
     let warning = (result == "warning").then_some(message).flatten();
-    Ok(Plan { server: server.to_string(), key, tracks, warning })
+    Ok(Plan {
+        server: server.to_string(),
+        key,
+        tracks,
+        warning,
+    })
 }
 
 /// Tipo de codificador que pide Twitch → el de VideoToolbox equivalente. Sólo los de
@@ -349,7 +447,11 @@ fn with_config_id(key: &str, user_key: &str, config_id: &str) -> String {
     if !config_id.is_empty() {
         params.push(&id_param);
     }
-    if params.is_empty() { base.to_string() } else { format!("{base}?{}", params.join("&")) }
+    if params.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base}?{}", params.join("&"))
+    }
 }
 
 fn sysctl_string(name: &str) -> Option<String> {
@@ -395,7 +497,12 @@ impl Interleaver {
 
     /// Añade un paquete y devuelve los que ya pueden salir, en orden.
     #[cfg(test)]
-    pub fn push(&mut self, pkt: MediaPacket, now: Instant, late_video: impl FnMut(u8)) -> Vec<MediaPacket> {
+    pub fn push(
+        &mut self,
+        pkt: MediaPacket,
+        now: Instant,
+        late_video: impl FnMut(u8),
+    ) -> Vec<MediaPacket> {
         let mut ready = Vec::new();
         self.push_with(pkt, now, late_video, |pkt| ready.push(pkt));
         ready
@@ -403,7 +510,13 @@ impl Interleaver {
 
     /// Añade un paquete y pasa a `emit`, en orden, los que ya pueden salir
     /// (sin reservar una lista por paquete).
-    pub fn push_with(&mut self, pkt: MediaPacket, now: Instant, mut late_video: impl FnMut(u8), mut emit: impl FnMut(MediaPacket)) {
+    pub fn push_with(
+        &mut self,
+        pkt: MediaPacket,
+        now: Instant,
+        mut late_video: impl FnMut(u8),
+        mut emit: impl FnMut(MediaPacket),
+    ) {
         let audio = self.queues.len() - 1;
         let track = if pkt.kind == super::flv::PacketKind::Audio {
             audio
@@ -414,7 +527,11 @@ impl Interleaver {
             }
             t
         };
-        if self.wait > MAX_WAIT && self.last_late.is_some_and(|t| now.saturating_duration_since(t) >= WAIT_DECAY_AFTER) {
+        if self.wait > MAX_WAIT
+            && self
+                .last_late
+                .is_some_and(|t| now.saturating_duration_since(t) >= WAIT_DECAY_AFTER)
+        {
             self.wait = (self.wait / 2).max(MAX_WAIT);
             self.last_late = (self.wait > MAX_WAIT).then_some(now);
         }
@@ -434,21 +551,35 @@ impl Interleaver {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, q)| q.front().map(|(_, p)| (p.ts_ms, !p.header, i)))
-                .min_by(|(a, ha, i), (b, hb, j)| ((*a).wrapping_sub(*b) as i32).cmp(&0).then(ha.cmp(hb)).then(i.cmp(j)))
+                .min_by(|(a, ha, i), (b, hb, j)| {
+                    ((*a).wrapping_sub(*b) as i32)
+                        .cmp(&0)
+                        .then(ha.cmp(hb))
+                        .then(i.cmp(j))
+                })
                 .map(|(_, _, i)| i)
             else {
                 break;
             };
-            let Some((_, pkt)) = self.queues[next].pop_front() else { break };
+            let Some((_, pkt)) = self.queues[next].pop_front() else {
+                break;
+            };
             if !pkt.header {
-                if self.last_media.is_some_and(|last| (pkt.ts_ms.wrapping_sub(last) as i32) < 0) {
+                if self
+                    .last_media
+                    .is_some_and(|last| (pkt.ts_ms.wrapping_sub(last) as i32) < 0)
+                {
                     // Tras el tiempo máximo de espera, esta muestra pertenece al pasado.
                     if pkt.kind == super::flv::PacketKind::Video {
                         late_video(pkt.track);
                         self.last_late = Some(now);
                         if self.wait < MAX_WAIT_CAP {
                             self.wait = (self.wait * 2).min(MAX_WAIT_CAP);
-                            log::warn!("Twitch: la pista {} llega tarde; se espera hasta {} ms", pkt.track, self.wait.as_millis());
+                            log::warn!(
+                                "Twitch: la pista {} llega tarde; se espera hasta {} ms",
+                                pkt.track,
+                                self.wait.as_millis()
+                            );
                         }
                     }
                     continue;
@@ -467,9 +598,27 @@ mod tests {
 
     fn canvases() -> Vec<CanvasInfo> {
         vec![
-            CanvasInfo { canvas: Canvas::Main, width: 1920, height: 1080, fps: 60 },
-            CanvasInfo { canvas: Canvas::Vertical, width: 1080, height: 1920, fps: 60 },
+            CanvasInfo {
+                canvas: Canvas::Main,
+                width: 1920,
+                height: 1080,
+                fps: 60,
+            },
+            CanvasInfo {
+                canvas: Canvas::Vertical,
+                width: 1080,
+                height: 1920,
+                fps: 60,
+            },
         ]
+    }
+
+    #[test]
+    fn identifies_gpu_vendor_from_metal_device_name() {
+        assert_eq!(gpu_vendor_id("Apple M4"), 0x106b);
+        assert_eq!(gpu_vendor_id("AMD Radeon Pro 5300M"), 0x1002);
+        assert_eq!(gpu_vendor_id("Intel UHD Graphics 630"), 0x8086);
+        assert_eq!(gpu_vendor_id("Unknown GPU"), 0);
     }
 
     /// Respuesta real de Twitch (Dual Format) con la clave cambiada.
@@ -494,13 +643,25 @@ mod tests {
     fn interpreta_la_respuesta_de_twitch() {
         let config: Config = serde_json::from_str(DUAL).unwrap();
         let plan = plan(config, "live_user?bandwidthtest=true", &canvases()).unwrap();
-        assert_eq!(plan.server, "rtmps://ingest.global-contribute.live-video.net/app");
-        assert_eq!(plan.key, "live_server?bandwidthtest=true&clientConfigId=abc-123");
+        assert_eq!(
+            plan.server,
+            "rtmps://ingest.global-contribute.live-video.net/app"
+        );
+        assert_eq!(
+            plan.key,
+            "live_server?bandwidthtest=true&clientConfigId=abc-123"
+        );
         assert_eq!(plan.tracks.len(), 2);
         assert_eq!(plan.tracks[0].kind, EncoderKind::H264Hardware);
-        assert_eq!((plan.tracks[0].canvas, plan.tracks[0].divisor), (Canvas::Main, 1));
+        assert_eq!(
+            (plan.tracks[0].canvas, plan.tracks[0].divisor),
+            (Canvas::Main, 1)
+        );
         assert_eq!(plan.tracks[1].kind, EncoderKind::HevcHardware);
-        assert_eq!((plan.tracks[1].canvas, plan.tracks[1].divisor), (Canvas::Vertical, 2));
+        assert_eq!(
+            (plan.tracks[1].canvas, plan.tracks[1].divisor),
+            (Canvas::Vertical, 2)
+        );
         assert_eq!(plan.total_kbps(), 12_500);
         assert_eq!(plan.summary(), "1080p H.264 · 1080p HEVC");
     }
@@ -517,12 +678,18 @@ mod tests {
         assert!(plan(config, "k", &canvases()).is_err());
         let mut config: Config = serde_json::from_str(DUAL).unwrap();
         config.encoder_configurations[0].kind = "obs_x264".into();
-        assert!(plan(config, "k", &canvases()).is_err(), "sólo codificadores por hardware de VideoToolbox");
+        assert!(
+            plan(config, "k", &canvases()).is_err(),
+            "sólo codificadores por hardware de VideoToolbox"
+        );
     }
 
     #[test]
     fn clave_sin_consulta() {
-        assert_eq!(with_config_id("live_x", "live_x", "id"), "live_x?clientConfigId=id");
+        assert_eq!(
+            with_config_id("live_x", "live_x", "id"),
+            "live_x?clientConfigId=id"
+        );
         assert_eq!(with_config_id("live_x", "live_x", ""), "live_x");
     }
 
@@ -535,7 +702,14 @@ mod tests {
     }
 
     fn video(track: u8, ts_ms: u32) -> MediaPacket {
-        MediaPacket { kind: PacketKind::Video, ts_ms, data: vec![track].into(), keyframe: false, header: false, track }
+        MediaPacket {
+            kind: PacketKind::Video,
+            ts_ms,
+            data: vec![track].into(),
+            keyframe: false,
+            header: false,
+            track,
+        }
     }
 
     #[test]
@@ -543,14 +717,27 @@ mod tests {
         let mut il = Interleaver::new(2);
         let t0 = Instant::now();
         // Un AAC posterior permite ordenar ambas calidades de vídeo.
-        assert!(il.push(super::super::flv::audio_frame(&[], 90), t0, |_| unreachable!()).is_empty());
+        assert!(
+            il.push(
+                super::super::flv::audio_frame(&[], 90),
+                t0,
+                |_| unreachable!()
+            )
+            .is_empty()
+        );
         // La pista 1 va por delante: espera a la 0.
         assert!(il.push(video(1, 0), t0, |_| unreachable!()).is_empty());
         assert!(il.push(video(1, 33), t0, |_| unreachable!()).is_empty());
         let pairs = |v: Vec<MediaPacket>| v.iter().map(|p| (p.track, p.ts_ms)).collect::<Vec<_>>();
         // Sin el siguiente de la 0 no se sabe si llegará algo anterior a (1, 0).
-        assert_eq!(pairs(il.push(video(0, 0), t0, |_| unreachable!())), [(0, 0)]);
-        assert_eq!(pairs(il.push(video(0, 33), t0, |_| unreachable!())), [(1, 0), (0, 33)]);
+        assert_eq!(
+            pairs(il.push(video(0, 0), t0, |_| unreachable!())),
+            [(0, 0)]
+        );
+        assert_eq!(
+            pairs(il.push(video(0, 33), t0, |_| unreachable!())),
+            [(1, 0), (0, 33)]
+        );
         // Si la pista 0 se para, la 1 no se queda bloqueada para siempre.
         let ready = il.push(video(1, 66), t0 + MAX_WAIT, |_| unreachable!());
         assert_eq!(pairs(ready.clone()), [(1, 33), (1, 66), (0, 90)]);
@@ -559,7 +746,10 @@ mod tests {
         let later = t0 + MAX_WAIT * 2;
         assert!(il.push(video(0, 40), later, |_| unreachable!()).is_empty());
         let mut late = Vec::new();
-        assert!(il.push(video(1, 120), later + MAX_WAIT, |track| late.push(track)).is_empty());
+        assert!(
+            il.push(video(1, 120), later + MAX_WAIT, |track| late.push(track))
+                .is_empty()
+        );
         assert_eq!(late, [0]);
     }
 
@@ -571,7 +761,10 @@ mod tests {
         assert!(il.push(video(1, 0), t0, |_| unreachable!()).is_empty());
         assert!(il.push(audio(10), t0, |_| unreachable!()).is_empty());
         // La pista 0 no llega: a los 250 ms se sigue sin ella.
-        assert!(!il.push(audio(20), t0 + MAX_WAIT, |_| unreachable!()).is_empty());
+        assert!(
+            !il.push(audio(20), t0 + MAX_WAIT, |_| unreachable!())
+                .is_empty()
+        );
         // Su frame atrasado ya no puede salir: se descarta y la espera se dobla.
         let mut late = Vec::new();
         il.push(video(0, 0), t0 + MAX_WAIT, |t| late.push(t));

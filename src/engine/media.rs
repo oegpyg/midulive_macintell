@@ -31,7 +31,10 @@ pub struct VideoControl {
 
 impl Default for VideoControl {
     fn default() -> Self {
-        Self { audio: Arc::new(AudioInput::default()), looping: AtomicBool::new(true) }
+        Self {
+            audio: Arc::new(AudioInput::default()),
+            looping: AtomicBool::new(true),
+        }
     }
 }
 
@@ -45,7 +48,13 @@ impl VideoPlayer {
     /// `active`: si alguien usa los frames. Mientras no (ventana oculta y sin
     /// emisión ni grabación) el reloj y el audio siguen, pero no se decodifica la
     /// imagen; al volver, se retoma en el punto en que va la reproducción.
-    pub fn start(path: &str, slot: Arc<FrameSlot>, control: Arc<VideoControl>, active: Arc<AtomicBool>, fps: u32) -> Self {
+    pub fn start(
+        path: &str,
+        slot: Arc<FrameSlot>,
+        control: Arc<VideoControl>,
+        active: Arc<AtomicBool>,
+        fps: u32,
+    ) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
         let (path, stop, ctl) = (path.to_string(), cancelled.clone(), control.clone());
         let spawned = std::thread::Builder::new()
@@ -80,7 +89,14 @@ enum PassEnd {
     Switch { at: Duration, audio_at: Duration },
 }
 
-fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &AtomicBool, active: &AtomicBool, fps: u32) {
+fn play(
+    path: &str,
+    slot: &FrameSlot,
+    control: &VideoControl,
+    cancelled: &AtomicBool,
+    active: &AtomicBool,
+    fps: u32,
+) {
     if path.is_empty() {
         return;
     }
@@ -119,10 +135,15 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
         // Se obtiene el primer frame para el tamaño nativo y se conserva
         // el último en vídeos sin bucle. Al ocultarse sólo cambia la pista
         // de imagen: el reloj y el cursor del audio siguen avanzando.
-        let needs_image = || duration.is_zero() || (active.load(Ordering::Relaxed)
-            && (slot.generation() == 0 || slot.video_users.load(Ordering::Relaxed) > 0
-                || (!control.looping.load(Ordering::Relaxed)
-                    && duration.saturating_sub(origin.elapsed()) <= Duration::from_millis(300))));
+        let needs_image = || {
+            duration.is_zero()
+                || (active.load(Ordering::Relaxed)
+                    && (slot.generation() == 0
+                        || slot.video_users.load(Ordering::Relaxed) > 0
+                        || (!control.looping.load(Ordering::Relaxed)
+                            && duration.saturating_sub(origin.elapsed())
+                                <= Duration::from_millis(300))))
+        };
         let with_video = needs_image();
         let (start, audio_from) = resume.take().unwrap_or_default();
         let end = if !start.is_zero() && start >= duration {
@@ -131,7 +152,16 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
             wait_inactive(origin, duration, &needs_image, cancelled)
         } else {
             autoreleasepool(|_| match open(&asset, start, with_video) {
-                Some(pass) => run_pass(&pass, origin, audio_from, slot, control, cancelled, &needs_image, with_video),
+                Some(pass) => run_pass(
+                    &pass,
+                    origin,
+                    audio_from,
+                    slot,
+                    control,
+                    cancelled,
+                    &needs_image,
+                    with_video,
+                ),
                 None => PassEnd::Finished { produced: false },
             })
         };
@@ -140,7 +170,11 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
         }
         match end {
             PassEnd::Switch { at, audio_at } => {
-                let now = if needs_image() { "se retoma" } else { "deja de decodificarse" };
+                let now = if needs_image() {
+                    "se retoma"
+                } else {
+                    "deja de decodificarse"
+                };
                 log::info!("Vídeo: la imagen {now} en {:.2} s", at.as_secs_f64());
                 resume = Some((at, audio_at));
                 continue;
@@ -180,7 +214,10 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
         // La vuelta empieza justo donde acaba la anterior; si ya vamos tarde, desde ahora.
         let next = origin + duration;
         let now = Instant::now();
-        origin = if paused || duration.is_zero() || now.saturating_duration_since(next) > Duration::from_millis(250) {
+        origin = if paused
+            || duration.is_zero()
+            || now.saturating_duration_since(next) > Duration::from_millis(250)
+        {
             super::sys::video_ticks(now, fps).2
         } else {
             next
@@ -190,11 +227,19 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
 
 /// Sin imagen que decodificar ni audio: sólo corre el reloj hasta el final de
 /// la pasada o hasta que vuelvan a usarse los frames.
-fn wait_inactive(origin: Instant, duration: Duration, needs_image: &impl Fn() -> bool, cancelled: &AtomicBool) -> PassEnd {
+fn wait_inactive(
+    origin: Instant,
+    duration: Duration,
+    needs_image: &impl Fn() -> bool,
+    cancelled: &AtomicBool,
+) -> PassEnd {
     while !cancelled.load(Ordering::Relaxed) {
         let elapsed = origin.elapsed();
         if needs_image() {
-            return PassEnd::Switch { at: elapsed, audio_at: elapsed };
+            return PassEnd::Switch {
+                at: elapsed,
+                audio_at: elapsed,
+            };
         }
         if elapsed >= duration {
             break;
@@ -254,7 +299,10 @@ fn run_pass(
     while !cancelled.load(Ordering::Relaxed) {
         if needs_image() != with_video {
             let at = origin.elapsed();
-            return PassEnd::Switch { at, audio_at: audio_at.max(at) };
+            return PassEnd::Switch {
+                at,
+                audio_at: audio_at.max(at),
+            };
         }
         // Un pool por vuelta: lo que AVFoundation autolibera al leer muestras se
         // suelta enseguida y no se acumula durante toda la pasada (vídeos largos).
@@ -267,18 +315,26 @@ fn run_pass(
                     match pass.next_audio() {
                         Some(sample) => {
                             audio_at = pts(&sample);
-                            let keep_from = elapsed.saturating_sub(Duration::from_secs_f64(BLOCK_FRAMES as f64 * frame_secs))
+                            let keep_from = elapsed
+                                .saturating_sub(Duration::from_secs_f64(
+                                    BLOCK_FRAMES as f64 * frame_secs,
+                                ))
                                 .max(audio_from);
-                            let length = (sample.sample_count() as f64 * frame_secs).min(MAX_DURATION_SECS);
-                            if audio_at.saturating_add(Duration::from_secs_f64(length)) <= keep_from {
+                            let length =
+                                (sample.sample_count() as f64 * frame_secs).min(MAX_DURATION_SECS);
+                            if audio_at.saturating_add(Duration::from_secs_f64(length)) <= keep_from
+                            {
                                 continue;
                             }
                             pcm_into(&sample, &mut audio);
                             audio_pos = 0;
                             if audio_at < keep_from {
-                                let frames = ((keep_from - audio_at).as_secs_f64() / frame_secs) as usize;
+                                let frames =
+                                    ((keep_from - audio_at).as_secs_f64() / frame_secs) as usize;
                                 audio_pos = (frames * CHANNELS).min(audio.len()) & !1;
-                                audio_at += Duration::from_secs_f64((audio_pos / CHANNELS) as f64 * frame_secs);
+                                audio_at += Duration::from_secs_f64(
+                                    (audio_pos / CHANNELS) as f64 * frame_secs,
+                                );
                             }
                             continue;
                         }
@@ -296,9 +352,15 @@ fn run_pass(
                 if take == 0 {
                     break;
                 }
-                control.audio.push_interleaved(&audio[audio_pos..audio_pos + take], CHANNELS, origin.checked_add(audio_at));
+                control.audio.push_interleaved(
+                    &audio[audio_pos..audio_pos + take],
+                    CHANNELS,
+                    origin.checked_add(audio_at),
+                );
                 audio_pos += take;
-                audio_at = audio_at.saturating_add(Duration::from_secs_f64((take / CHANNELS) as f64 * frame_secs));
+                audio_at = audio_at.saturating_add(Duration::from_secs_f64(
+                    (take / CHANNELS) as f64 * frame_secs,
+                ));
                 produced = true;
             }
             // Si el lector se atasca, sirve primero el PCM y salta imágenes ya
@@ -312,7 +374,9 @@ fn run_pass(
                     break;
                 }
                 next_frame = pass.next_video();
-                if next_frame.as_ref().is_none_or(|next| pts(next) > origin.elapsed())
+                if next_frame
+                    .as_ref()
+                    .is_none_or(|next| pts(next) > origin.elapsed())
                     && let Some(image) = sample.image()
                     && let Some(when) = origin.checked_add(time)
                 {

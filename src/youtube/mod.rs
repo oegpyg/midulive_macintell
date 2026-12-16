@@ -39,8 +39,16 @@ pub struct Credentials {
 /// El cliente fijado al compilar o por entorno, si lo hay.
 pub fn built_in() -> Option<Credentials> {
     Some(Credentials {
-        id: setting("MIDULIVE_YOUTUBE_CLIENT_ID", option_env!("MIDULIVE_YOUTUBE_CLIENT_ID"), CLIENT_ID)?,
-        secret: setting("MIDULIVE_YOUTUBE_CLIENT_SECRET", option_env!("MIDULIVE_YOUTUBE_CLIENT_SECRET"), CLIENT_SECRET),
+        id: setting(
+            "MIDULIVE_YOUTUBE_CLIENT_ID",
+            option_env!("MIDULIVE_YOUTUBE_CLIENT_ID"),
+            CLIENT_ID,
+        )?,
+        secret: setting(
+            "MIDULIVE_YOUTUBE_CLIENT_SECRET",
+            option_env!("MIDULIVE_YOUTUBE_CLIENT_SECRET"),
+            CLIENT_SECRET,
+        ),
     })
 }
 
@@ -49,7 +57,10 @@ pub fn built_in() -> Option<Credentials> {
 pub fn credentials(saved: &YouTubeClient) -> Option<Credentials> {
     built_in().or_else(|| {
         let value = |v: &str| Some(v.trim().to_string()).filter(|v| !v.is_empty());
-        Some(Credentials { id: value(&saved.id)?, secret: value(&saved.secret) })
+        Some(Credentials {
+            id: value(&saved.id)?,
+            secret: value(&saved.secret),
+        })
     })
 }
 
@@ -59,9 +70,24 @@ mod tests {
 
     #[test]
     fn saved_client_needs_an_id() {
-        let client = |id: &str, secret: &str| YouTubeClient { id: id.into(), secret: secret.into() };
+        let client = |id: &str, secret: &str| YouTubeClient {
+            id: id.into(),
+            secret: secret.into(),
+        };
         assert_eq!(credentials(&client("", "s")), None);
-        assert_eq!(credentials(&client(" id ", " ")), Some(Credentials { id: "id".into(), secret: None }));
-        assert_eq!(credentials(&client("id", "s")), Some(Credentials { id: "id".into(), secret: Some("s".into()) }));
+        assert_eq!(
+            credentials(&client(" id ", " ")),
+            Some(Credentials {
+                id: "id".into(),
+                secret: None
+            })
+        );
+        assert_eq!(
+            credentials(&client("id", "s")),
+            Some(Credentials {
+                id: "id".into(),
+                secret: Some("s".into())
+            })
+        );
     }
 }

@@ -30,13 +30,20 @@ pub(super) struct AlertQueue {
 
 impl AlertQueue {
     pub(super) fn uses(&self, f: impl Fn(&str, &[Emote]) -> bool) -> bool {
-        self.current.iter().chain(&self.pending).any(|q| f(&q.author, &q.emotes))
+        self.current
+            .iter()
+            .chain(&self.pending)
+            .any(|q| f(&q.author, &q.emotes))
     }
 }
 
 impl Chat {
     /// Encola las alertas que alguna fuente de la escena activa vaya a mostrar.
-    pub fn queue_twitch_alerts(&mut self, alerts: Vec<(TwitchAlertEvent, Message)>, cx: &mut Context<Self>) {
+    pub fn queue_twitch_alerts(
+        &mut self,
+        alerts: Vec<(TwitchAlertEvent, Message)>,
+        cx: &mut Context<Self>,
+    ) {
         let styles = self.alert_styles(cx);
         for (event, message) in alerts {
             if !styles.iter().any(|style| style.shows(event)) {
@@ -57,8 +64,14 @@ impl Chat {
     /// Alerta de prueba (desde el editor de la fuente): se ve enseguida en el
     /// preview, pero no se emite.
     pub fn test_twitch_alert(&mut self, cx: &mut Context<Self>) {
-        let user = self.main.upgrade().and_then(|m| m.read(cx).twitch.read(cx).user.clone());
-        let (author, name) = user.map_or_else(|| (String::new(), "midudev".to_string()), |u| (u.login, u.display_name));
+        let user = self
+            .main
+            .upgrade()
+            .and_then(|m| m.read(cx).twitch.read(cx).user.clone());
+        let (author, name) = user.map_or_else(
+            || (String::new(), "midudev".to_string()),
+            |u| (u.login, u.display_name),
+        );
         let message = Message {
             platform: Platform::Twitch,
             id: String::new(),
@@ -74,7 +87,11 @@ impl Chat {
             badges: Vec::new(),
             label: Some(Label {
                 icon: AppIcon::Star,
-                text: tr("Suscripción de nivel 1 · 12 meses", "Tier 1 subscription · 12 months").into(),
+                text: tr(
+                    "Suscripción de nivel 1 · 12 meses",
+                    "Tier 1 subscription · 12 months",
+                )
+                .into(),
                 color: 0xBF94FF,
             }),
             super_chat: None,
@@ -87,7 +104,12 @@ impl Chat {
         }
         self.twitch_alerts.pending.push_front(queued);
         // Una prueba no espera: sustituye a la prueba anterior (no a una de verdad).
-        if self.twitch_alerts.current.as_ref().is_none_or(|q| q.alert.test) {
+        if self
+            .twitch_alerts
+            .current
+            .as_ref()
+            .is_none_or(|q| q.alert.test)
+        {
             self.next_twitch_alert(cx);
         }
     }
@@ -105,7 +127,10 @@ impl Chat {
     /// La alerta a la vista, con las imágenes que ya han llegado.
     #[cfg(test)]
     pub fn shown_twitch_alert(&self) -> Option<TwitchAlert> {
-        self.twitch_alerts.current.as_ref().map(|q| self.with_images(q))
+        self.twitch_alerts
+            .current
+            .as_ref()
+            .map(|q| self.with_images(q))
     }
 
     #[cfg(test)]
@@ -119,7 +144,8 @@ impl Chat {
         if let Some(current) = &self.twitch_alerts.current
             && uses(&current.author, &current.emotes)
         {
-            self.engine.set_twitch_alert(Some(self.with_images(current)));
+            self.engine
+                .set_twitch_alert(Some(self.with_images(current)));
         }
     }
 
@@ -128,7 +154,8 @@ impl Chat {
     fn load_avatar_later(&self, message: Message, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         cx.defer(move |cx| {
-            this.update(cx, |chat, cx| chat.load_avatar(&message, cx)).ok();
+            this.update(cx, |chat, cx| chat.load_avatar(&message, cx))
+                .ok();
         });
     }
 
@@ -140,7 +167,11 @@ impl Chat {
                 event,
                 name: message.name.clone(),
                 color: rgb_of(name_color(message)),
-                title: message.label.as_ref().map(|l| l.text.clone()).unwrap_or_default(),
+                title: message
+                    .label
+                    .as_ref()
+                    .map(|l| l.text.clone())
+                    .unwrap_or_default(),
                 text: message.text.trim().to_string(),
                 avatar: None,
                 emotes: Vec::new(),
@@ -155,19 +186,33 @@ impl Chat {
         let emotes = queued
             .emotes
             .iter()
-            .filter_map(|emote| Some((emote.range.clone(), self.pictures.get(&emote.url)?.bytes()?)))
+            .filter_map(|emote| {
+                Some((emote.range.clone(), self.pictures.get(&emote.url)?.bytes()?))
+            })
             .collect();
-        TwitchAlert { avatar: self.avatars.get(&queued.author).cloned(), emotes, ..queued.alert.clone() }
+        TwitchAlert {
+            avatar: self.avatars.get(&queued.author).cloned(),
+            emotes,
+            ..queued.alert.clone()
+        }
     }
 
     /// Pasa a la siguiente alerta de la cola, o quita la que se ve si no quedan.
     fn next_twitch_alert(&mut self, cx: &mut Context<Self>) {
         let next = self.twitch_alerts.pending.pop_front();
-        self.engine.set_twitch_alert(next.as_ref().map(|q| self.with_images(q)));
+        self.engine
+            .set_twitch_alert(next.as_ref().map(|q| self.with_images(q)));
         self.twitch_alerts._timer = next.as_ref().map(|_| {
-            let secs = self.alert_styles(cx).first().map_or(TwitchAlertStyle::default().duration_secs, |s| s.duration_secs);
+            let secs = self
+                .alert_styles(cx)
+                .first()
+                .map_or(TwitchAlertStyle::default().duration_secs, |s| {
+                    s.duration_secs
+                });
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_secs(secs.into())).await;
+                cx.background_executor()
+                    .timer(Duration::from_secs(secs.into()))
+                    .await;
                 this.update(cx, |this, cx| this.next_twitch_alert(cx)).ok();
             })
         });
@@ -176,7 +221,9 @@ impl Chat {
 
     /// Estilos de las fuentes «Alertas de Twitch» de la escena activa.
     fn alert_styles(&self, cx: &App) -> Vec<TwitchAlertStyle> {
-        let Some(main) = self.main.upgrade() else { return Vec::new() };
+        let Some(main) = self.main.upgrade() else {
+            return Vec::new();
+        };
         let sources = &main.read(cx).config.active_scene().sources;
         sources
             .iter()

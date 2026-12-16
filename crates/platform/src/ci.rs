@@ -9,7 +9,10 @@ use objc2_core_graphics::CGColorSpace;
 use objc2_core_image::{
     CIColor, CIContext, CIFilter, CIImage, CIVector, kCIContextCacheIntermediates, kCIFormatRGBA8,
 };
-use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, ns_string};
+use objc2_foundation::{
+    NSAttributedString, NSDictionary, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL,
+    ns_string,
+};
 use objc2_metal::MTLDevice;
 use std::sync::Mutex;
 
@@ -32,7 +35,14 @@ impl ImageExt for CIImage {
     }
 
     fn translated(&self, tx: f64, ty: f64) -> Retained<CIImage> {
-        let transform = CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx, ty };
+        let transform = CGAffineTransform {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            tx,
+            ty,
+        };
         // SAFETY: imagen válida; crea una imagen nueva.
         unsafe { self.imageByApplyingTransform(transform) }
     }
@@ -68,21 +78,31 @@ pub fn text_image(text: &NSAttributedString) -> Option<Retained<CIImage>> {
         unsafe {
             let filter = CIFilter::filterWithName(ns_string!("CIAttributedTextImageGenerator"))?;
             filter.setValue_forKey(Some(text), ns_string!("inputText"));
-            filter.setValue_forKey(Some(&NSNumber::new_f64(1.0)), ns_string!("inputScaleFactor"));
+            filter.setValue_forKey(
+                Some(&NSNumber::new_f64(1.0)),
+                ns_string!("inputScaleFactor"),
+            );
             filter.outputImage()
         }
     })
 }
 
 /// Rectángulo redondeado de color sRGB (`CIRoundedRectangleGenerator`).
-pub fn rounded_rect(rect: CGRect, radius: f64, [r, g, b, a]: [f64; 4]) -> Option<Retained<CIImage>> {
+pub fn rounded_rect(
+    rect: CGRect,
+    radius: f64,
+    [r, g, b, a]: [f64; 4],
+) -> Option<Retained<CIImage>> {
     autoreleasepool(|_| {
         // SAFETY: filtro integrado; los valores tienen los tipos que documenta
         // (CIVector, NSNumber y CIColor).
         unsafe {
             let fill = CIColor::colorWithRed_green_blue_alpha(r, g, b, a);
             let filter = CIFilter::filterWithName(ns_string!("CIRoundedRectangleGenerator"))?;
-            filter.setValue_forKey(Some(&CIVector::vectorWithCGRect(rect)), ns_string!("inputExtent"));
+            filter.setValue_forKey(
+                Some(&CIVector::vectorWithCGRect(rect)),
+                ns_string!("inputExtent"),
+            );
             filter.setValue_forKey(Some(&NSNumber::new_f64(radius)), ns_string!("inputRadius"));
             filter.setValue_forKey(Some(&fill), ns_string!("inputColor"));
             filter.outputImage()
@@ -119,7 +139,8 @@ pub fn render(
                     // con valor booleano; el dispositivo Metal es válido.
                     unsafe {
                         let no_cache = NSNumber::new_bool(false);
-                        let opts = nsdict(&[(kCIContextCacheIntermediates, &no_cache as &AnyObject)]);
+                        let opts =
+                            nsdict(&[(kCIContextCacheIntermediates, &no_cache as &AnyObject)]);
                         CIContext::contextWithMTLDevice_options(device, Some(&opts))
                     }
                 });
@@ -132,7 +153,12 @@ pub fn render(
         // SAFETY: contexto, imagen y buffer válidos; el buffer es único
         // (`PixelBufferMut`) y CoreImage termina de escribirlo antes de volver.
         unsafe {
-            ctx.render_toCVPixelBuffer_bounds_colorSpace(image, target.raw(), bounds, Some(color_space));
+            ctx.render_toCVPixelBuffer_bounds_colorSpace(
+                image,
+                target.raw(),
+                bounds,
+                Some(color_space),
+            );
         }
     });
     // SAFETY: contexto válido; tras drenar el pool interior se sueltan las cachés.

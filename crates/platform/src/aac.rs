@@ -1,13 +1,13 @@
 //! Codificador AAC-LC (AudioToolbox `AudioConverter`).
 
 use objc2_audio_toolbox::{
-    AudioConverterDispose, AudioConverterFillComplexBuffer, AudioConverterGetProperty, AudioConverterNew,
-    AudioConverterPrimeInfo, AudioConverterRef, AudioConverterReset, AudioConverterSetProperty,
-    kAudioConverterEncodeBitRate, kAudioConverterPrimeInfo,
+    AudioConverterDispose, AudioConverterFillComplexBuffer, AudioConverterGetProperty,
+    AudioConverterNew, AudioConverterPrimeInfo, AudioConverterRef, AudioConverterReset,
+    AudioConverterSetProperty, kAudioConverterEncodeBitRate, kAudioConverterPrimeInfo,
 };
 use objc2_core_audio_types::{
-    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioStreamPacketDescription, kAudioFormatFlagIsFloat,
-    kAudioFormatFlagIsPacked, kAudioFormatLinearPCM, kAudioFormatMPEG4AAC,
+    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioStreamPacketDescription,
+    kAudioFormatFlagIsFloat, kAudioFormatFlagIsPacked, kAudioFormatLinearPCM, kAudioFormatMPEG4AAC,
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -65,7 +65,10 @@ unsafe extern "C-unwind" fn input_proc(
             list.mNumberBuffers = 1;
             list.mBuffers[0].mNumberChannels = state.channels;
             list.mBuffers[0].mData = state.data as *mut c_void;
-            list.mBuffers[0].mDataByteSize = state.frames.saturating_mul(state.channels).saturating_mul(4);
+            list.mBuffers[0].mDataByteSize = state
+                .frames
+                .saturating_mul(state.channels)
+                .saturating_mul(4);
             0
         }
     })
@@ -113,8 +116,13 @@ impl AacEncoder {
         };
         let mut converter: AudioConverterRef = std::ptr::null_mut();
         // SAFETY: descripciones y salida son variables locales válidas.
-        let status =
-            unsafe { AudioConverterNew(NonNull::from(&mut input), NonNull::from(&mut output), NonNull::from(&mut converter)) };
+        let status = unsafe {
+            AudioConverterNew(
+                NonNull::from(&mut input),
+                NonNull::from(&mut output),
+                NonNull::from(&mut converter),
+            )
+        };
         let converter = match NonNull::new(converter.cast::<c_void>()) {
             Some(converter) if status == 0 => converter,
             _ => return Err(if status != 0 { status } else { -50 }),
@@ -122,12 +130,22 @@ impl AacEncoder {
         let mut bitrate = bitrate_bps;
         // SAFETY: conversor válido; la propiedad es un UInt32 de 4 bytes.
         let br_status = unsafe {
-            AudioConverterSetProperty(converter.as_ptr().cast(), kAudioConverterEncodeBitRate, 4, NonNull::from(&mut bitrate).cast())
+            AudioConverterSetProperty(
+                converter.as_ptr().cast(),
+                kAudioConverterEncodeBitRate,
+                4,
+                NonNull::from(&mut bitrate).cast(),
+            )
         };
         if br_status != 0 {
-            log::warn!("AAC: no se pudo fijar el bitrate de {bitrate_bps} bps (código {br_status})");
+            log::warn!(
+                "AAC: no se pudo fijar el bitrate de {bitrate_bps} bps (código {br_status})"
+            );
         }
-        let mut prime = AudioConverterPrimeInfo { leadingFrames: 0, trailingFrames: 0 };
+        let mut prime = AudioConverterPrimeInfo {
+            leadingFrames: 0,
+            trailingFrames: 0,
+        };
         let mut size = size_of::<AudioConverterPrimeInfo>() as u32;
         // SAFETY: conversor válido; `prime` tiene el tamaño indicado en `size`.
         let rc = unsafe {
@@ -166,10 +184,18 @@ impl AacEncoder {
         let input = &mut self.input[self.next_input];
         self.next_input ^= 1;
         input.copy_from_slice(pcm);
-        let mut state =
-            InputState { data: input.as_ptr(), frames: self.frames_per_packet, channels: self.channels, consumed: false };
+        let mut state = InputState {
+            data: input.as_ptr(),
+            frames: self.frames_per_packet,
+            channels: self.channels,
+            consumed: false,
+        };
         let mut packets: u32 = 1;
-        let mut desc = AudioStreamPacketDescription { mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: 0 };
+        let mut desc = AudioStreamPacketDescription {
+            mStartOffset: 0,
+            mVariableFramesInPacket: 0,
+            mDataByteSize: 0,
+        };
         let mut list = AudioBufferList {
             mNumberBuffers: 1,
             mBuffers: [AudioBuffer {
@@ -195,7 +221,11 @@ impl AacEncoder {
         if status != 0 && status != NO_MORE_DATA {
             return Err(status);
         }
-        let raw_len = if desc.mDataByteSize > 0 { desc.mDataByteSize } else { list.mBuffers[0].mDataByteSize };
+        let raw_len = if desc.mDataByteSize > 0 {
+            desc.mDataByteSize
+        } else {
+            list.mBuffers[0].mDataByteSize
+        };
         let start = (desc.mStartOffset.max(0) as usize).min(self.out.len());
         let end = start.saturating_add(raw_len as usize).min(self.out.len());
         Ok((packets > 0 && end > start).then(|| &self.out[start..end]))

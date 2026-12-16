@@ -20,7 +20,11 @@ fn undo_and_redo_canvas_scene_and_source_edits(cx: &mut TestAppContext) {
         m.undo(cx);
         assert!(m.source(id).unwrap().visible);
         m.undo(cx);
-        assert_eq!(m.source(id).unwrap().x, 0., "deshace el arrastre en el lienzo");
+        assert_eq!(
+            m.source(id).unwrap().x,
+            0.,
+            "deshace el arrastre en el lienzo"
+        );
         assert_eq!(m.selected, Some(id), "selecciona lo que ha cambiado");
         m.undo(cx);
         assert!(m.source(id).is_none(), "deshace añadir la fuente");
@@ -45,7 +49,8 @@ fn undo_and_redo_canvas_scene_and_source_edits(cx: &mut TestAppContext) {
         m.redo(cx);
         assert_eq!(m.config.active_scene, second);
     });
-    cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
+    cx.update_window(handle, |_, window, cx| frame(window, cx))
+        .unwrap();
 }
 
 #[gpui_kit::test]
@@ -75,7 +80,10 @@ fn copy_and_paste_sources_and_scenes(cx: &mut TestAppContext) {
             let pasted = m.config.active_scene();
             assert_eq!(pasted.name, "Escena (copia)");
             assert_eq!(pasted.sources.len(), 2);
-            assert!(pasted.sources.iter().all(|s| !original_ids.contains(&s.id)), "ids nuevos");
+            assert!(
+                pasted.sources.iter().all(|s| !original_ids.contains(&s.id)),
+                "ids nuevos"
+            );
             assert_ne!(pasted.sources[0].id, pasted.sources[1].id);
 
             // Pegar también se deshace.
@@ -87,7 +95,8 @@ fn copy_and_paste_sources_and_scenes(cx: &mut TestAppContext) {
         });
     })
     .unwrap();
-    cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
+    cx.update_window(handle, |_, window, cx| frame(window, cx))
+        .unwrap();
 }
 
 #[gpui_kit::test]
@@ -96,16 +105,26 @@ fn dock_columns_resize_and_are_remembered(cx: &mut TestAppContext) {
     config.ui.dock_columns = vec![260., 300., 300., 300., 220.];
     let (handle, shell) = test_support::open_shell(cx, config, Some(size(px(1320.), px(860.))));
     for _ in 0..2 {
-        cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
+        cx.update_window(handle, |_, window, cx| frame(window, cx))
+            .unwrap();
     }
-    let (main, columns) = shell.read_with(cx, |shell, cx| (shell.main().clone(), shell.dock_columns(cx)));
+    let (main, columns) = shell.read_with(cx, |shell, cx| {
+        (shell.main().clone(), shell.dock_columns(cx))
+    });
 
     // Se restauran los anchos guardados: las columnas fijas tal cual y el resto llena la ventana.
-    let sizes: Vec<f32> = columns.read_with(cx, |c, _| c.sizes().iter().map(|w| f32::from(*w)).collect());
+    let sizes: Vec<f32> =
+        columns.read_with(cx, |c, _| c.sizes().iter().map(|w| f32::from(*w)).collect());
     assert_eq!(sizes.len(), 5);
     assert_eq!((sizes[0], sizes[4]), (260., 220.), "{sizes:?}");
-    assert!((sizes.iter().sum::<f32>() - (1320. - 8.)).abs() <= 1., "{sizes:?}");
-    assert!((sizes[1] - sizes[2]).abs() <= 1. && (sizes[2] - sizes[3]).abs() <= 1., "{sizes:?}");
+    assert!(
+        (sizes.iter().sum::<f32>() - (1320. - 8.)).abs() <= 1.,
+        "{sizes:?}"
+    );
+    assert!(
+        (sizes[1] - sizes[2]).abs() <= 1. && (sizes[2] - sizes[3]).abs() <= 1.,
+        "{sizes:?}"
+    );
 
     // Arrastrar un divisor guarda los anchos; los mínimos se respetan.
     cx.update_window(handle, |_, window, cx| {
@@ -136,17 +155,29 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
         m.learn_mouse_button(true, cx);
         m.mouse_button_pressed(4, cx);
         assert!(!m.mouse_learning, "se asigna el primer botón que se pulsa");
-        assert_eq!(m.config.mouse_buttons, vec![MouseBinding { button: 4, action: MouseAction::NextScene }]);
+        assert_eq!(
+            m.config.mouse_buttons,
+            vec![MouseBinding {
+                button: 4,
+                action: MouseAction::NextScene
+            }]
+        );
         assert_eq!(m.config.active_scene, first, "asignarlo no lo ejecuta");
 
         m.mouse_button_pressed(4, cx);
-        assert_eq!(m.config.active_scene, first, "con una sola escena no cambia");
+        assert_eq!(
+            m.config.active_scene, first,
+            "con una sola escena no cambia"
+        );
         m.add_scene(cx);
         let second = m.config.active_scene;
         m.add_scene(cx);
         let third = m.config.active_scene;
         m.mouse_button_pressed(4, cx);
-        assert_eq!(m.config.active_scene, first, "de la última vuelve a la primera");
+        assert_eq!(
+            m.config.active_scene, first,
+            "de la última vuelve a la primera"
+        );
 
         m.set_mouse_action(4, MouseAction::PreviousScene, cx);
         m.mouse_button_pressed(4, cx);
@@ -168,7 +199,10 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
         m.learn_mouse_button(true, cx);
         m.mouse_button_pressed(4, cx);
         assert_eq!(m.config.mouse_buttons.len(), 1);
-        assert_eq!(m.config.audio.mic_muted, !muted, "mientras se asigna, no ejecuta su acción");
+        assert_eq!(
+            m.config.audio.mic_muted, !muted,
+            "mientras se asigna, no ejecuta su acción"
+        );
 
         m.remove_mouse_button(4, cx);
         assert!(m.config.mouse_buttons.is_empty());
@@ -179,16 +213,27 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
 fn sources_reorder_by_dragging_them_in_the_list(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
     let ids = main.update(cx, |m, cx| {
-        ["Fondo", "Cámara", "Título"].map(|name| m.add_source(name.into(), SourceKind::Color { rgb: 0 }, cx))
+        ["Fondo", "Cámara", "Título"]
+            .map(|name| m.add_source(name.into(), SourceKind::Color { rgb: 0 }, cx))
     });
-    let order = |main: &gpui_kit::Entity<crate::ui::main_view::MainView>, cx: &mut gpui_kit::VisualTestContext| {
-        main.read_with(cx, |m, _| m.config.active_scene().sources.iter().map(|s| s.id).collect::<Vec<_>>())
+    let order = |main: &gpui_kit::Entity<crate::ui::main_view::MainView>,
+                 cx: &mut gpui_kit::VisualTestContext| {
+        main.read_with(cx, |m, _| {
+            m.config
+                .active_scene()
+                .sources
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>()
+        })
     };
     let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
     let drag = |cx: &mut gpui_kit::VisualTestContext, from: usize, to: usize| {
         cx.update(frame);
         let row = |cx: &mut gpui_kit::VisualTestContext, ix: usize| {
-            cx.debug_bounds(format!("source-row-{ix}").leak()).expect("fila de la fuente").center()
+            cx.debug_bounds(format!("source-row-{ix}").leak())
+                .expect("fila de la fuente")
+                .center()
         };
         let (start, end) = (row(cx, from), row(cx, to));
         let none = gpui_kit::Modifiers::none();
@@ -203,13 +248,29 @@ fn sources_reorder_by_dragging_them_in_the_list(cx: &mut TestAppContext) {
     let [fondo, camara, titulo] = ids;
     // La lista muestra delante lo último: «Título», «Cámara», «Fondo».
     drag(&mut cx, 2, 0);
-    assert_eq!(order(&main, &mut cx), [camara, titulo, fondo], "«Fondo» sube y queda delante");
+    assert_eq!(
+        order(&main, &mut cx),
+        [camara, titulo, fondo],
+        "«Fondo» sube y queda delante"
+    );
     drag(&mut cx, 0, 1);
-    assert_eq!(order(&main, &mut cx), [camara, fondo, titulo], "y baja un puesto");
+    assert_eq!(
+        order(&main, &mut cx),
+        [camara, fondo, titulo],
+        "y baja un puesto"
+    );
     main.update(&mut cx, |m, cx| {
         assert_eq!(m.selected, Some(fondo), "queda elegida la que se arrastra");
         m.undo(cx);
-        assert_eq!(m.config.active_scene().sources.iter().map(|s| s.id).collect::<Vec<_>>(), [camara, titulo, fondo]);
+        assert_eq!(
+            m.config
+                .active_scene()
+                .sources
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>(),
+            [camara, titulo, fondo]
+        );
         m.engine.shutdown();
     });
 }

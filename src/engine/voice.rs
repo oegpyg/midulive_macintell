@@ -62,8 +62,16 @@ impl HighPass {
         let alpha = w0.sin() / (2.0 * std::f64::consts::FRAC_1_SQRT_2);
         let cos = w0.cos();
         let a0 = 1.0 + alpha;
-        let b = [(1.0 + cos) / 2.0 / a0, -(1.0 + cos) / a0, (1.0 + cos) / 2.0 / a0];
-        Self { b, a: [-2.0 * cos / a0, (1.0 - alpha) / a0], state: [[0.0; 2]; CHANNELS] }
+        let b = [
+            (1.0 + cos) / 2.0 / a0,
+            -(1.0 + cos) / a0,
+            (1.0 + cos) / 2.0 / a0,
+        ];
+        Self {
+            b,
+            a: [-2.0 * cos / a0, (1.0 - alpha) / a0],
+            state: [[0.0; 2]; CHANNELS],
+        }
     }
 
     fn reset(&mut self) {
@@ -131,13 +139,25 @@ impl Compressor {
     #[inline(always)]
     fn process(&mut self, frame: &mut [f32; CHANNELS]) {
         let level = frame[0].abs().max(frame[1].abs());
-        let target = if level > self.knee_start { Self::static_reduction(20.0 * level.log10()) } else { 0.0 };
-        let coef = if target > self.reduction { self.attack } else { self.release };
+        let target = if level > self.knee_start {
+            Self::static_reduction(20.0 * level.log10())
+        } else {
+            0.0
+        };
+        let coef = if target > self.reduction {
+            self.attack
+        } else {
+            self.release
+        };
         self.reduction = target + (self.reduction - target) * coef;
         if self.reduction < 1e-6 {
             self.reduction = 0.0;
         }
-        let gain = if self.reduction == 0.0 { self.makeup_gain } else { db_to_gain(self.makeup - self.reduction) };
+        let gain = if self.reduction == 0.0 {
+            self.makeup_gain
+        } else {
+            db_to_gain(self.makeup - self.reduction)
+        };
         for x in frame {
             *x *= gain;
         }
@@ -153,7 +173,10 @@ pub struct VoiceChain {
 
 impl Default for VoiceChain {
     fn default() -> Self {
-        Self { high_pass: HighPass::new(HIGH_PASS_HZ), compressor: Compressor::new() }
+        Self {
+            high_pass: HighPass::new(HIGH_PASS_HZ),
+            compressor: Compressor::new(),
+        }
     }
 }
 
@@ -255,7 +278,11 @@ impl Limiter {
         for frame in frames {
             let input = frame.map(|x| if x.is_finite() { x } else { 0.0 });
             let peak = input[0].abs().max(input[1].abs());
-            let needed = if peak > LIMITER_CEILING { LIMITER_CEILING / peak } else { 1.0 };
+            let needed = if peak > LIMITER_CEILING {
+                LIMITER_CEILING / peak
+            } else {
+                1.0
+            };
             // Baja al instante y se recupera poco a poco (nunca por encima de `needed`).
             self.envelope = needed + (self.envelope - needed) * self.release;
             self.envelope = self.envelope.min(needed);
@@ -264,7 +291,11 @@ impl Limiter {
                 self.window.pop_back();
             }
             self.window.push_back((self.index, self.envelope));
-            while self.window.front().is_some_and(|&(i, _)| i + LIMITER_WINDOW as u64 <= self.index) {
+            while self
+                .window
+                .front()
+                .is_some_and(|&(i, _)| i + LIMITER_WINDOW as u64 <= self.index)
+            {
                 self.window.pop_front();
             }
             let held = self.window.front().map_or(1.0, |&(_, g)| g);
@@ -309,7 +340,10 @@ mod tests {
         let mut hp = HighPass::new(HIGH_PASS_HZ);
         let mut low = sine(40.0, 0.5, SAMPLE_RATE as usize);
         low.iter_mut().for_each(|f| hp.process(f));
-        assert!(rms(&low[24_000..]) < rms(&sine(40.0, 0.5, 24_000)) * 0.32, "40 Hz atenuado");
+        assert!(
+            rms(&low[24_000..]) < rms(&sine(40.0, 0.5, 24_000)) * 0.32,
+            "40 Hz atenuado"
+        );
         let mut hp = HighPass::new(HIGH_PASS_HZ);
         let mut voice = sine(1000.0, 0.5, SAMPLE_RATE as usize);
         voice.iter_mut().for_each(|f| hp.process(f));
@@ -324,7 +358,10 @@ mod tests {
         let mut quiet = sine(300.0, 0.0316, SAMPLE_RATE as usize);
         chain.process(&mut quiet);
         let gain = peak(&quiet[24_000..]) / 0.0316;
-        assert!((gain - db_to_gain(COMP_MAKEUP_DB)).abs() < 0.02, "ganancia {gain}");
+        assert!(
+            (gain - db_to_gain(COMP_MAKEUP_DB)).abs() < 0.02,
+            "ganancia {gain}"
+        );
         // Un grito a 0 dBFS queda muy por debajo del techo del limitador.
         let mut chain = VoiceChain::default();
         let mut shout = sine(300.0, 1.0, SAMPLE_RATE as usize);
@@ -336,7 +373,11 @@ mod tests {
         let mut silence = vec![[0.0; 2]; SAMPLE_RATE as usize * 4];
         chain.process(&mut silence);
         assert!(silence.iter().flatten().all(|x| x.is_finite()));
-        assert!(peak(&silence[SAMPLE_RATE as usize / 10..]) < 1e-4, "resto {}", peak(&silence[4800..]));
+        assert!(
+            peak(&silence[SAMPLE_RATE as usize / 10..]) < 1e-4,
+            "resto {}",
+            peak(&silence[4800..])
+        );
     }
 
     #[test]
@@ -345,7 +386,10 @@ mod tests {
         for i in 1..=4000 {
             let db = -40.0 + i as f32 * 0.01;
             let r = Compressor::static_reduction(db);
-            assert!(r >= prev && r - prev < 0.01, "salto en {db} dB: {prev} → {r}");
+            assert!(
+                r >= prev && r - prev < 0.01,
+                "salto en {db} dB: {prev} → {r}"
+            );
             prev = r;
         }
         assert_eq!(Compressor::static_reduction(-30.0), 0.0);
@@ -358,20 +402,34 @@ mod tests {
         // Ráfagas de +12 dB sobre el techo, golpes de una sola muestra y silencio.
         let mut signal = sine(150.0, 4.0, 4800);
         signal.extend(sine(3000.0, 0.5, 48_000));
-        signal.extend((0..4800).map(|i| if i % 997 == 0 { [8.0, -8.0] } else { [0.1, 0.1] }));
+        signal.extend((0..4800).map(|i| {
+            if i % 997 == 0 {
+                [8.0, -8.0]
+            } else {
+                [0.1, 0.1]
+            }
+        }));
         signal.extend(vec![[0.0; 2]; 4800]);
         signal.extend(sine(60.0, 2.0, 9600));
         let input = signal.clone();
         for block in signal.chunks_mut(1024) {
             limiter.process(block);
         }
-        assert!(peak(&signal) <= LIMITER_CEILING + 1e-5, "pico {}", peak(&signal));
+        assert!(
+            peak(&signal) <= LIMITER_CEILING + 1e-5,
+            "pico {}",
+            peak(&signal)
+        );
         // Lo que no pasa del techo sale igual, retrasado `LIMITER_LOOKAHEAD`,
         // una vez recuperada la ganancia tras la ráfaga (unos 8 τ de 80 ms).
         let (start, end) = (4800 + 30_000, 4800 + 48_000 - LIMITER_LOOKAHEAD - 1);
         for i in start..end {
             let out = signal[i + LIMITER_LOOKAHEAD][0];
-            assert!((out - input[i][0]).abs() < 1e-3, "muestra {i}: {out} ≠ {}", input[i][0]);
+            assert!(
+                (out - input[i][0]).abs() < 1e-3,
+                "muestra {i}: {out} ≠ {}",
+                input[i][0]
+            );
         }
     }
 
@@ -382,7 +440,12 @@ mod tests {
         let input = signal.clone();
         limiter.process(&mut signal);
         assert!(signal[..LIMITER_LOOKAHEAD].iter().all(|f| *f == [0.0, 0.0]));
-        assert!(signal[LIMITER_LOOKAHEAD..].iter().zip(&input).all(|(o, i)| (o[0] - i[0]).abs() < 1e-6));
+        assert!(
+            signal[LIMITER_LOOKAHEAD..]
+                .iter()
+                .zip(&input)
+                .all(|(o, i)| (o[0] - i[0]).abs() < 1e-6)
+        );
         let mut bad = vec![[f32::NAN, f32::INFINITY]; 512];
         limiter.process(&mut bad);
         let mut after = vec![[0.5, 0.5]; 2048];
@@ -402,6 +465,9 @@ mod tests {
         assert_eq!(detector.scan(&frames), 3);
         // Un recorte que cruza dos paquetes cuenta una vez.
         detector.reset();
-        assert_eq!(detector.scan(&[[1.0, 0.0]; 2]) + detector.scan(&[[1.0, 0.0]; 2]), 1);
+        assert_eq!(
+            detector.scan(&[[1.0, 0.0]; 2]) + detector.scan(&[[1.0, 0.0]; 2]),
+            1
+        );
     }
 }

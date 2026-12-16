@@ -6,16 +6,18 @@
 //! Al abrir una versión más nueva que la última que usó el perfil, enseña las
 //! novedades de todas las que hay en medio.
 
+use super::lucide;
 use super::main_view::MainView;
 use super::palette;
-use super::lucide;
 use crate::i18n::tr;
 use crate::update::{self, Changes, Release, Version};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -65,7 +67,16 @@ impl Updater {
     pub fn new(auto: bool, main: WeakEntity<MainView>) -> Self {
         let app = update::running_app();
         let blocker = update::install_blocker(app.as_deref());
-        Self { release: None, phase: Phase::Idle, auto, checking: false, app, blocker, main, window: None }
+        Self {
+            release: None,
+            phase: Phase::Idle,
+            auto,
+            checking: false,
+            app,
+            blocker,
+            main,
+            window: None,
+        }
     }
 
     /// Empieza a buscar versiones nuevas. Sólo desde la app instalada: con
@@ -75,9 +86,13 @@ impl Updater {
         self.whats_new(cx);
         let Some(app) = self.app.clone() else { return };
         if let Some(error) = update::take_failure() {
-            self.toast(Notification::warning(error).title(tr("No se pudo actualizar", "Couldn't update")), cx);
+            self.toast(
+                Notification::warning(error).title(tr("No se pudo actualizar", "Couldn't update")),
+                cx,
+            );
         }
-        cx.background_spawn(async move { update::clean_leftovers(&app) }).detach();
+        cx.background_spawn(async move { update::clean_leftovers(&app) })
+            .detach();
         cx.spawn(async move |this, cx| {
             let mut wait = FIRST_CHECK;
             loop {
@@ -116,26 +131,42 @@ impl Updater {
             .and_then(|v| Version::parse(&v))
             .unwrap_or_else(Version::current);
         cx.spawn(async move |this, cx| {
-            let result = super::accounts::blocking_named("update-check", move || update::check(&current)).await;
+            let result =
+                super::accounts::blocking_named("update-check", move || update::check(&current))
+                    .await;
             this.update(cx, |u, cx| u.checked(result, manual, cx)).ok();
         })
         .detach();
     }
 
-    fn checked(&mut self, result: anyhow::Result<Option<Release>>, manual: bool, cx: &mut Context<Self>) {
+    fn checked(
+        &mut self,
+        result: anyhow::Result<Option<Release>>,
+        manual: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.checking = false;
         match result {
             Ok(Some(release)) => {
                 let new = self.release.as_ref() != Some(&release);
                 // Una descarga en curso o terminada sigue con la versión que tenía.
-                if new && matches!(self.phase, Phase::Idle | Phase::Available | Phase::Failed(_)) {
+                if new
+                    && matches!(
+                        self.phase,
+                        Phase::Idle | Phase::Available | Phase::Failed(_)
+                    )
+                {
                     log::info!("Versión nueva disponible: Midulive {}", release.version);
                     self.release = Some(release);
                     self.phase = Phase::Available;
                     cx.notify();
                 }
                 if manual || (new && !self.is_live(cx)) {
-                    let version = self.release.as_ref().map(|r| r.version.to_string()).unwrap_or_default();
+                    let version = self
+                        .release
+                        .as_ref()
+                        .map(|r| r.version.to_string())
+                        .unwrap_or_default();
                     self.toast(
                         Notification::info(trf!(
                             "Midulive {version} está disponible. Pulsa «Actualizar», arriba a la derecha.",
@@ -161,7 +192,11 @@ impl Updater {
             Err(error) => {
                 log::warn!("No se pudo buscar una versión nueva: {error:#}");
                 if manual {
-                    self.toast(Notification::warning(format!("{error:#}")).title(tr("Actualizaciones", "Updates")), cx);
+                    self.toast(
+                        Notification::warning(format!("{error:#}"))
+                            .title(tr("Actualizaciones", "Updates")),
+                        cx,
+                    );
                 }
             }
         }
@@ -170,7 +205,9 @@ impl Updater {
     /// El botón: descarga e instala, reinicia o reintenta. Si la app no se puede
     /// reemplazar desde aquí, abre la página de la versión para bajarla a mano.
     pub fn activate(&mut self, cx: &mut Context<Self>) {
-        let Some(release) = self.release.clone() else { return };
+        let Some(release) = self.release.clone() else {
+            return;
+        };
         if self.blocker.is_some() {
             cx.open_url(&release.page);
             return;
@@ -190,19 +227,23 @@ impl Updater {
         self.phase = Phase::Downloading(0.);
         cx.notify();
         let (tx, rx) = async_channel::unbounded();
-        let spawned = std::thread::Builder::new().name("update".into()).spawn(move || {
-            let mut shown = None;
-            let result = update::prepare(&release, &app, &mut |got, total| {
-                let Some(total) = total.filter(|&total| total > 0) else { return };
-                // Un aviso por punto porcentual, no uno por lectura.
-                let percent = got * 100 / total;
-                if shown != Some(percent) {
-                    shown = Some(percent);
-                    let _ = tx.send_blocking(Download::Progress(got as f32 / total as f32));
-                }
+        let spawned = std::thread::Builder::new()
+            .name("update".into())
+            .spawn(move || {
+                let mut shown = None;
+                let result = update::prepare(&release, &app, &mut |got, total| {
+                    let Some(total) = total.filter(|&total| total > 0) else {
+                        return;
+                    };
+                    // Un aviso por punto porcentual, no uno por lectura.
+                    let percent = got * 100 / total;
+                    if shown != Some(percent) {
+                        shown = Some(percent);
+                        let _ = tx.send_blocking(Download::Progress(got as f32 / total as f32));
+                    }
+                });
+                let _ = tx.send_blocking(Download::Done(result));
             });
-            let _ = tx.send_blocking(Download::Done(result));
-        });
         if let Err(error) = spawned {
             return self.fail(anyhow::anyhow!(error), cx);
         }
@@ -233,7 +274,9 @@ impl Updater {
     /// Pone la versión nueva en su sitio y cierra la app, que se vuelve a abrir
     /// sola. En directo, espera a que se pulse otra vez cuando acabe.
     fn install(&mut self, new_app: PathBuf, cx: &mut Context<Self>) {
-        let (Some(app), Some(release)) = (self.app.clone(), self.release.clone()) else { return };
+        let (Some(app), Some(release)) = (self.app.clone(), self.release.clone()) else {
+            return;
+        };
         if self.is_live(cx) {
             self.phase = Phase::Ready(new_app);
             cx.notify();
@@ -242,7 +285,10 @@ impl Updater {
         if let Err(error) = update::install_when_closed(&new_app, &app) {
             return self.fail(error, cx);
         }
-        log::info!("Midulive {} lista: se instala al cerrar la app", release.version);
+        log::info!(
+            "Midulive {} lista: se instala al cerrar la app",
+            release.version
+        );
         self.phase = Phase::Installing;
         cx.notify();
         cx.defer(|cx| cx.dispatch_action(&super::Quit));
@@ -251,12 +297,14 @@ impl Updater {
     fn fail(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
         log::warn!("No se pudo actualizar Midulive: {error:#}");
         if let Some(app) = self.app.clone() {
-            cx.background_spawn(async move { update::clean_leftovers(&app) }).detach();
+            cx.background_spawn(async move { update::clean_leftovers(&app) })
+                .detach();
         }
         self.phase = Phase::Failed(format!("{error:#}").into());
         cx.notify();
         self.toast(
-            Notification::warning(format!("{error:#}")).title(tr("No se pudo actualizar", "Couldn't update")),
+            Notification::warning(format!("{error:#}"))
+                .title(tr("No se pudo actualizar", "Couldn't update")),
             cx,
         );
     }
@@ -265,7 +313,9 @@ impl Updater {
     /// que ha cambiado desde entonces (todas las versiones que se haya saltado) y
     /// anota esta. Sin red, lo intenta la próxima vez que se abra.
     fn whats_new(&mut self, cx: &mut Context<Self>) {
-        let Some(main) = self.main.upgrade() else { return };
+        let Some(main) = self.main.upgrade() else {
+            return;
+        };
         let current = Version::current();
         let last = Version::parse(&main.read(cx).config.last_version);
         let Some(from) = last.filter(|last| *last < current) else {
@@ -292,7 +342,9 @@ impl Updater {
             // Sin interrumpir un directo ni otro diálogo: espera a que acaben.
             loop {
                 let shown = this.update(cx, |u, cx| {
-                    if !changes.is_empty() && (u.is_live(cx) || !u.show_whats_new(changes.clone(), &from, cx)) {
+                    if !changes.is_empty()
+                        && (u.is_live(cx) || !u.show_whats_new(changes.clone(), &from, cx))
+                    {
                         return false;
                     }
                     if let Some(main) = u.main.upgrade() {
@@ -311,7 +363,9 @@ impl Updater {
 
     /// Abre el diálogo de novedades si no hay otro abierto.
     fn show_whats_new(&self, changes: Rc<[Changes]>, from: &Version, cx: &mut App) -> bool {
-        let Some(window) = self.window else { return false };
+        let Some(window) = self.window else {
+            return false;
+        };
         let from = from.clone();
         window
             .update(cx, |_, window, cx| {
@@ -325,12 +379,18 @@ impl Updater {
     }
 
     fn is_live(&self, cx: &App) -> bool {
-        self.main.upgrade().is_some_and(|main| main.read(cx).is_live())
+        self.main
+            .upgrade()
+            .is_some_and(|main| main.read(cx).is_live())
     }
 
     fn toast(&self, notification: Notification, cx: &mut App) {
         let Some(window) = self.window else { return };
-        window.update(cx, |_, window, cx| window.push_notification(notification, cx)).ok();
+        window
+            .update(cx, |_, window, cx| {
+                window.push_notification(notification, cx)
+            })
+            .ok();
     }
 }
 
@@ -348,10 +408,19 @@ fn record_version(main: &Entity<MainView>, cx: &mut App) {
 /// Diálogo de novedades: los cambios de cada versión desde `from`, la que tenía
 /// el perfil, como una línea de tiempo de la más nueva a la más antigua.
 pub fn open_whats_new(changes: Rc<[Changes]>, from: Version, window: &mut Window, cx: &mut App) {
-    let Some(newest) = changes.first() else { return };
-    let title = trf!("Ya tienes Midulive {}", "You're on Midulive {}", newest.version);
+    let Some(newest) = changes.first() else {
+        return;
+    };
+    let title = trf!(
+        "Ya tienes Midulive {}",
+        "You're on Midulive {}",
+        newest.version
+    );
     let lead = if changes.len() > 1 {
-        trf!("Esto es lo que ha cambiado desde la {from}.", "Here's what changed since {from}.")
+        trf!(
+            "Esto es lo que ha cambiado desde la {from}.",
+            "Here's what changed since {from}."
+        )
     } else {
         tr("Esto es lo que trae.", "Here's what it brings.").to_string()
     };
@@ -368,7 +437,12 @@ pub fn open_whats_new(changes: Rc<[Changes]>, from: Version, window: &mut Window
                         .gap_1()
                         .pr_8()
                         .child(div().text_xl().font_semibold().child(title.clone()))
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(lead.clone())),
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(lead.clone()),
+                        ),
                 )
                 .child(
                     v_flex()
@@ -377,7 +451,11 @@ pub fn open_whats_new(changes: Rc<[Changes]>, from: Version, window: &mut Window
                         .max_h(px(420.))
                         .overflow_y_scrollbar()
                         .pr_3()
-                        .children(changes.iter().enumerate().map(|(ix, change)| version_changes(change, ix == 0, ix == last, cx))),
+                        .children(
+                            changes.iter().enumerate().map(|(ix, change)| {
+                                version_changes(change, ix == 0, ix == last, cx)
+                            }),
+                        ),
                 )
                 .child(
                     h_flex()
@@ -424,9 +502,18 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
             .flex()
             .items_center()
             .justify_center()
-            .child(div().size(px(9.)).rounded_full().border_2().border_color(theme.muted_foreground.opacity(0.6)))
+            .child(
+                div()
+                    .size(px(9.))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(theme.muted_foreground.opacity(0.6)),
+            )
     };
-    let items = change.sections.iter().flat_map(|(title, items)| items.iter().map(move |item| (kind(title), item)));
+    let items = change
+        .sections
+        .iter()
+        .flat_map(|(title, items)| items.iter().map(move |item| (kind(title), item)));
     h_flex()
         .items_stretch()
         .gap_3()
@@ -437,7 +524,9 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
                 .items_center()
                 .pt(px(3.))
                 .child(dot)
-                .when(!last, |el| el.child(div().flex_1().w(px(1.)).mt_1p5().bg(theme.border))),
+                .when(!last, |el| {
+                    el.child(div().flex_1().w(px(1.)).mt_1p5().bg(theme.border))
+                }),
         )
         .child(
             v_flex()
@@ -448,7 +537,12 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(div().text_base().font_semibold().child(change.version.to_string()))
+                        .child(
+                            div()
+                                .text_base()
+                                .font_semibold()
+                                .child(change.version.to_string()),
+                        )
                         .when(installed, |el| {
                             el.child(
                                 div()
@@ -462,16 +556,19 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
                             )
                         })
                         .when_some(change.date.as_deref().and_then(format_date), |el, date| {
-                            el.child(div().text_xs().text_color(theme.muted_foreground).child(date))
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(date),
+                            )
                         }),
                 )
                 .when(change.sections.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(tr("Mejoras internas, sin cambios a la vista.", "Internal improvements, nothing visible.")),
-                    )
+                    el.child(div().text_sm().text_color(theme.muted_foreground).child(tr(
+                        "Mejoras internas, sin cambios a la vista.",
+                        "Internal improvements, nothing visible.",
+                    )))
                 })
                 .children(items.map(|((icon, color, label), item)| {
                     h_flex()
@@ -479,7 +576,10 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
                         .gap_2p5()
                         .child(
                             div()
-                                .id(SharedString::from(format!("kind-{}-{item}", change.version)))
+                                .id(SharedString::from(format!(
+                                    "kind-{}-{item}",
+                                    change.version
+                                )))
                                 .flex_none()
                                 .size(px(20.))
                                 .rounded(px(5.))
@@ -491,7 +591,14 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
                                 .child(icon.xsmall())
                                 .tooltip(move |window, cx| Tooltip::new(label).build(window, cx)),
                         )
-                        .child(div().flex_1().min_w_0().pt(px(1.)).text_sm().child(capitalize(item)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .pt(px(1.))
+                                .text_sm()
+                                .child(capitalize(item)),
+                        )
                 })),
         )
 }
@@ -499,9 +606,21 @@ fn version_changes(change: &Changes, installed: bool, last: bool, cx: &App) -> D
 /// Icono, color y nombre del tipo de cambio según el apartado de las notas.
 fn kind(section: &str) -> (Icon, Hsla, &'static str) {
     match section.to_ascii_lowercase().as_str() {
-        "fixes" => (super::AppIcon::Wrench.icon(), palette::ok(), tr("Corrección", "Fix")),
-        "performance" => (lucide("cpu"), palette::warn(), tr("Rendimiento", "Performance")),
-        _ => (super::AppIcon::Sparkles.icon(), palette::accent(), tr("Novedad", "New")),
+        "fixes" => (
+            super::AppIcon::Wrench.icon(),
+            palette::ok(),
+            tr("Corrección", "Fix"),
+        ),
+        "performance" => (
+            lucide("cpu"),
+            palette::warn(),
+            tr("Rendimiento", "Performance"),
+        ),
+        _ => (
+            super::AppIcon::Sparkles.icon(),
+            palette::accent(),
+            tr("Novedad", "New"),
+        ),
     }
 }
 
@@ -547,7 +666,10 @@ fn highlights(notes: &str) -> Vec<String> {
 
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// Botón de la barra superior, si hay una versión nueva.
@@ -564,27 +686,51 @@ pub fn button(updater: &Entity<Updater>, live: bool, cx: &App) -> Option<AnyElem
         Phase::Idle => return None,
         Phase::Available | Phase::Failed(_) if u.blocker.is_some() => (
             tr("Actualizar", "Update").into(),
-            format!("{} {}", u.blocker.unwrap_or_default(), tr("Se abrirá su página para descargarla.", "Its page will open so you can download it.")).into(),
+            format!(
+                "{} {}",
+                u.blocker.unwrap_or_default(),
+                tr(
+                    "Se abrirá su página para descargarla.",
+                    "Its page will open so you can download it."
+                )
+            )
+            .into(),
             true,
         ),
         Phase::Available if live => (tr("Actualizar", "Update").into(), wait_live.into(), false),
         Phase::Available => (
             tr("Actualizar", "Update").into(),
-            tr("Descarga la versión nueva y reinicia Midulive.", "Downloads the new version and restarts Midulive.").into(),
+            tr(
+                "Descarga la versión nueva y reinicia Midulive.",
+                "Downloads the new version and restarts Midulive.",
+            )
+            .into(),
             true,
         ),
         Phase::Downloading(fraction) => (
             format!("{} %", (fraction * 100.).floor() as u32).into(),
-            trf!("Descargando Midulive {version}…", "Downloading Midulive {version}…").into(),
+            trf!(
+                "Descargando Midulive {version}…",
+                "Downloading Midulive {version}…"
+            )
+            .into(),
             false,
         ),
         Phase::Ready(_) if live => (tr("Reiniciar", "Restart").into(), wait_live.into(), false),
         Phase::Ready(_) => (
             tr("Reiniciar", "Restart").into(),
-            trf!("Reinicia Midulive en la versión {version}.", "Restarts Midulive on version {version}.").into(),
+            trf!(
+                "Reinicia Midulive en la versión {version}.",
+                "Restarts Midulive on version {version}."
+            )
+            .into(),
             true,
         ),
-        Phase::Installing => (tr("Reiniciando…", "Restarting…").into(), SharedString::default(), false),
+        Phase::Installing => (
+            tr("Reiniciando…", "Restarting…").into(),
+            SharedString::default(),
+            false,
+        ),
         Phase::Failed(error) => (
             tr("Reintentar", "Retry").into(),
             trf!("No se pudo actualizar: {error}", "Couldn't update: {error}").into(),
@@ -620,18 +766,30 @@ pub fn button(updater: &Entity<Updater>, live: bool, cx: &App) -> Option<AnyElem
         .text_color(color)
         .text_xs()
         .font_semibold()
-        .when(enabled, |el| el.cursor_pointer().hover(|s| s.bg(color.opacity(0.26))))
+        .when(enabled, |el| {
+            el.cursor_pointer().hover(|s| s.bg(color.opacity(0.26)))
+        })
         .when(!enabled && progress.is_none(), |el| el.opacity(0.6))
         // La descarga rellena el botón de izquierda a derecha.
         .when_some(progress, |el, fraction| {
-            el.child(div().absolute().top_0().left_0().h_full().w(relative(fraction)).bg(color.opacity(0.3)))
+            el.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .h_full()
+                    .w(relative(fraction))
+                    .bg(color.opacity(0.3)),
+            )
         })
         .child(lucide(if failed { "refresh-cw" } else { "arrow-down" }).xsmall())
         .child(div().relative().child(label))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         // Que el clic no llegue a la barra (su doble clic maximiza la ventana).
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .when(enabled, |el| el.on_click(move |_, _, cx| updater.update(cx, |u, cx| u.activate(cx))));
+        .when(enabled, |el| {
+            el.on_click(move |_, _, cx| updater.update(cx, |u, cx| u.activate(cx)))
+        });
     if !enabled || failed {
         return Some(pill.into_any_element());
     }
@@ -665,7 +823,14 @@ mod tests {
     #[core::prelude::v1::test]
     fn summarizes_release_notes() {
         let notes = "## New\n\n- stream to Facebook\n- redesign Settings\n\n## Fixes\n\n* fix the chat\n\n## Install\n\nUnzip it.";
-        assert_eq!(highlights(notes), ["• Stream to Facebook", "• Redesign Settings", "• Fix the chat"]);
+        assert_eq!(
+            highlights(notes),
+            [
+                "• Stream to Facebook",
+                "• Redesign Settings",
+                "• Fix the chat"
+            ]
+        );
         let many: String = (1..=9).map(|n| format!("- change {n}\n")).collect();
         let shown = highlights(&many);
         assert_eq!(shown.len(), 6);

@@ -32,7 +32,10 @@ static PENDING: OnceLock<Receiver<String>> = OnceLock::new();
 impl log::Log for Logger {
     fn enabled(&self, meta: &log::Metadata) -> bool {
         // Lo informativo, sólo de la app y de su capa sobre macOS (`platform`).
-        meta.level() <= log::Level::Warn || ["midulive", "platform"].iter().any(|t| meta.target().starts_with(t))
+        meta.level() <= log::Level::Warn
+            || ["midulive", "platform"]
+                .iter()
+                .any(|t| meta.target().starts_with(t))
     }
 
     fn log(&self, record: &log::Record) {
@@ -53,7 +56,9 @@ impl log::Log for Logger {
 }
 
 fn timestamp() -> String {
-    chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string()
+    chrono::Local::now()
+        .format("%Y-%m-%d %H:%M:%S%.3f")
+        .to_string()
 }
 
 /// Carpeta del registro (`MIDULIVE_LOG_DIR` la cambia).
@@ -91,7 +96,13 @@ fn writer(rx: Receiver<String>, mut file: File) {
         if let Some(logger) = LOGGER.get() {
             let dropped = logger.dropped.swap(0, Ordering::Relaxed);
             if dropped > 0 {
-                buf.extend_from_slice(format!("{} [WARN] {dropped} líneas del registro descartadas\n", timestamp()).as_bytes());
+                buf.extend_from_slice(
+                    format!(
+                        "{} [WARN] {dropped} líneas del registro descartadas\n",
+                        timestamp()
+                    )
+                    .as_bytes(),
+                );
             }
         }
         // Un disco lleno no debe afectar a nada más: se sigue sin registro.
@@ -130,7 +141,10 @@ pub fn init() {
         }
         None => None,
     };
-    let logger = LOGGER.get_or_init(|| Logger { tx, dropped: AtomicU64::new(0) });
+    let logger = LOGGER.get_or_init(|| Logger {
+        tx,
+        dropped: AtomicU64::new(0),
+    });
     if log::set_logger(logger).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }

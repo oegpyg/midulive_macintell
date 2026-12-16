@@ -7,9 +7,10 @@ use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::{CVMetalTexture, CVMetalTextureCache, CVMetalTextureGetTexture};
 use objc2_metal::{
-    MTLDevice, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder, MTLRenderPassColorAttachmentDescriptor,
-    MTLRenderPassDescriptor, MTLRenderPipelineColorAttachmentDescriptor, MTLRenderPipelineDescriptor,
-    MTLSamplerState, MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLDevice, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
+    MTLRenderPassColorAttachmentDescriptor, MTLRenderPassDescriptor,
+    MTLRenderPipelineColorAttachmentDescriptor, MTLRenderPipelineDescriptor, MTLSamplerState,
+    MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -32,7 +33,9 @@ pub fn pipeline_color_attachment(
 }
 
 /// Primer adjunto de color de un pase de render.
-pub fn pass_color_attachment(descriptor: &MTLRenderPassDescriptor) -> Retained<MTLRenderPassColorAttachmentDescriptor> {
+pub fn pass_color_attachment(
+    descriptor: &MTLRenderPassDescriptor,
+) -> Retained<MTLRenderPassColorAttachmentDescriptor> {
     // SAFETY: el índice 0 siempre existe (hay 8 adjuntos de color).
     unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) }
 }
@@ -48,7 +51,9 @@ pub fn texture_2d_descriptor(
     }
     // SAFETY: dimensiones validadas en `1..=16384` (Metal aborta con 0 o > 16384).
     Some(unsafe {
-        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(format, width, height, false)
+        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            format, width, height, false,
+        )
     })
 }
 
@@ -83,7 +88,9 @@ impl MetalTextureCache {
     pub fn new(device: &ProtocolObject<dyn MTLDevice>) -> Option<Self> {
         // SAFETY: dispositivo válido; `CVMetalTextureCacheCreate` deja la caché
         // con +1 (o nula).
-        let (status, cache) = unsafe { crate::cf::create(|cache| CVMetalTextureCache::create(None, None, device, None, cache)) };
+        let (status, cache) = unsafe {
+            crate::cf::create(|cache| CVMetalTextureCache::create(None, None, device, None, cache))
+        };
         let cache = cache.filter(|_| status == 0)?;
         Some(Self { cache })
     }
@@ -101,7 +108,11 @@ impl MetalTextureCache {
             return None;
         }
         let attrs = dict();
-        set_i32(&attrs, crate::consts::kCVMetalTextureUsage(), usage.bits() as i32);
+        set_i32(
+            &attrs,
+            crate::consts::kCVMetalTextureUsage(),
+            usage.bits() as i32,
+        );
         // SAFETY: caché, buffer y diccionario válidos; `CreateTextureFromImage`
         // deja el `CVMetalTexture` con +1 (o nulo).
         let (status, cv) = unsafe {
@@ -144,7 +155,10 @@ pub trait RenderEncoderExt {
 
 fn bytes<T: Copy>(value: &T) -> (NonNull<c_void>, usize) {
     let size = size_of::<T>();
-    assert!(size > 0 && size <= MAX_INLINE_BYTES, "Metal: {size} bytes en línea");
+    assert!(
+        size > 0 && size <= MAX_INLINE_BYTES,
+        "Metal: {size} bytes en línea"
+    );
     (NonNull::from(value).cast(), size)
 }
 
@@ -182,6 +196,8 @@ impl RenderEncoderExt for ProtocolObject<dyn MTLRenderCommandEncoder> {
         }
         // SAFETY: sólo encola trabajo para la GPU y no toca memoria de la CPU;
         // `count` es positivo y múltiplo de 3.
-        unsafe { self.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, start, count) };
+        unsafe {
+            self.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, start, count)
+        };
     }
 }

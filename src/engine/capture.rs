@@ -3,8 +3,8 @@
 use super::sys::PixelBuffer;
 use crate::config::{BrowserSource, SourceKind};
 use parking_lot::{Condvar, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Pantalla que se captura.
@@ -26,7 +26,11 @@ impl DisplayRef {
     }
 
     /// El id que tiene ahora entre `ids`, si está.
-    pub fn resolve(&self, ids: impl IntoIterator<Item = u32>, uuid_of: impl Fn(u32) -> String) -> Option<u32> {
+    pub fn resolve(
+        &self,
+        ids: impl IntoIterator<Item = u32>,
+        uuid_of: impl Fn(u32) -> String,
+    ) -> Option<u32> {
         let mut ids = ids.into_iter();
         match self {
             DisplayRef::Id(id) => ids.find(|candidate| candidate == id),
@@ -38,7 +42,10 @@ impl DisplayRef {
 /// Identifica una sesión de captura; varias fuentes pueden compartir la misma.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum CaptureKey {
-    Display { display: DisplayRef, cursor: bool },
+    Display {
+        display: DisplayRef,
+        cursor: bool,
+    },
     Window(u32),
     Camera(String),
     /// Archivo de vídeo (las fuentes con la misma ruta comparten reproducción).
@@ -50,9 +57,14 @@ pub enum CaptureKey {
 impl CaptureKey {
     pub fn for_source(kind: &SourceKind) -> Option<Self> {
         match kind {
-            SourceKind::Display { display_id, show_cursor, uuid } => {
-                Some(CaptureKey::Display { display: DisplayRef::of(*display_id, uuid.as_deref()), cursor: *show_cursor })
-            }
+            SourceKind::Display {
+                display_id,
+                show_cursor,
+                uuid,
+            } => Some(CaptureKey::Display {
+                display: DisplayRef::of(*display_id, uuid.as_deref()),
+                cursor: *show_cursor,
+            }),
             SourceKind::Window { window_id, .. } => Some(CaptureKey::Window(*window_id)),
             SourceKind::Camera { device_id } => Some(CaptureKey::Camera(device_id.clone())),
             SourceKind::Video { path, .. } => Some(CaptureKey::Video(path.clone())),
@@ -235,10 +247,17 @@ mod tests {
         // Se apagó (era la 2) y volvió como la 9.
         let screen = DisplayRef::of(2, Some("aaaa-msi"));
         assert_eq!(screen.resolve([1, 3, 9], uuid_of), Some(9));
-        assert_eq!(screen.resolve([1, 3], uuid_of), None, "si no está, no se captura otra");
+        assert_eq!(
+            screen.resolve([1, 3], uuid_of),
+            None,
+            "si no está, no se captura otra"
+        );
         // Sin UUID sólo vale su id.
         assert_eq!(DisplayRef::of(2, None).resolve([1, 9], uuid_of), None);
-        assert_eq!(DisplayRef::of(3, Some("")).resolve([1, 3], uuid_of), Some(3));
+        assert_eq!(
+            DisplayRef::of(3, Some("")).resolve([1, 3], uuid_of),
+            Some(3)
+        );
     }
 
     #[test]

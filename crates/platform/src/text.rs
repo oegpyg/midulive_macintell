@@ -5,13 +5,14 @@ use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSColor, NSFont, NSFontAttributeName, NSFontDescriptor, NSFontDescriptorSystemDesign,
-    NSFontFeatureSelectorIdentifierKey, NSFontFeatureSettingsAttribute, NSFontFeatureTypeIdentifierKey,
-    NSForegroundColorAttributeName,
+    NSFontFeatureSelectorIdentifierKey, NSFontFeatureSettingsAttribute,
+    NSFontFeatureTypeIdentifierKey, NSForegroundColorAttributeName,
 };
 use objc2_core_foundation::{CFAttributedString, CFRetained, CFString, CGPoint};
 use objc2_core_graphics::CGContext;
 use objc2_core_text::{
-    CTFont, CTFontDescriptor, CTFontUIFontType, CTLine, kCTFontAttributeName, kCTForegroundColorAttributeName,
+    CTFont, CTFontDescriptor, CTFontUIFontType, CTLine, kCTFontAttributeName,
+    kCTForegroundColorAttributeName,
 };
 use objc2_foundation::{NSArray, NSAttributedString, NSNumber, NSString};
 
@@ -23,8 +24,15 @@ pub fn attributed(text: &str, font: &NSFont, rgb: u32) -> Retained<NSAttributedS
         // documentan (NSFont y NSColor).
         unsafe {
             let color = NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0);
-            let attrs = nsdict(&[(NSFontAttributeName, font), (NSForegroundColorAttributeName, &color)]);
-            NSAttributedString::initWithString_attributes(NSAttributedString::alloc(), &NSString::from_str(text), Some(&attrs))
+            let attrs = nsdict(&[
+                (NSFontAttributeName, font),
+                (NSForegroundColorAttributeName, &color),
+            ]);
+            NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str(text),
+                Some(&attrs),
+            )
         }
     })
 }
@@ -36,7 +44,10 @@ pub fn tabular_digits(descriptor: &NSFontDescriptor) -> Retained<NSFontDescripto
         // SAFETY: claves constantes del framework con los tipos de valor que
         // documentan (NSNumber y NSArray de diccionarios).
         unsafe {
-            let feature = nsdict(&[(NSFontFeatureTypeIdentifierKey, &kind), (NSFontFeatureSelectorIdentifierKey, &selector)]);
+            let feature = nsdict(&[
+                (NSFontFeatureTypeIdentifierKey, &kind),
+                (NSFontFeatureSelectorIdentifierKey, &selector),
+            ]);
             let features = NSArray::from_retained_slice(&[feature]);
             let attrs = nsdict(&[(NSFontFeatureSettingsAttribute, &features)]);
             descriptor.fontDescriptorByAddingAttributes(&attrs)
@@ -49,18 +60,34 @@ pub fn tabular_digits(descriptor: &NSFontDescriptor) -> Retained<NSFontDescripto
 pub struct LineFont(CFRetained<CTFont>);
 
 impl LineFont {
-    pub fn system(size: f64, bold: bool, design: Option<&NSFontDescriptorSystemDesign>) -> Option<Self> {
-        let kind = if bold { CTFontUIFontType::EmphasizedSystem } else { CTFontUIFontType::System };
+    pub fn system(
+        size: f64,
+        bold: bool,
+        design: Option<&NSFontDescriptorSystemDesign>,
+    ) -> Option<Self> {
+        let kind = if bold {
+            CTFontUIFontType::EmphasizedSystem
+        } else {
+            CTFontUIFontType::System
+        };
         // SAFETY: sin idioma ni matriz (opcionales); CTFontDescriptor y
         // NSFontDescriptor son toll-free bridged: el mismo objeto.
         unsafe {
             let font = CTFont::new_ui_font_for_language(kind, size, None)?;
-            let Some(design) = design else { return Some(Self(font)) };
+            let Some(design) = design else {
+                return Some(Self(font));
+            };
             let base = font.font_descriptor();
             let base = &*(&*base as *const CTFontDescriptor as *const NSFontDescriptor);
-            let Some(designed) = base.fontDescriptorWithDesign(design) else { return Some(Self(font)) };
+            let Some(designed) = base.fontDescriptorWithDesign(design) else {
+                return Some(Self(font));
+            };
             let designed = &*(&*designed as *const NSFontDescriptor as *const CTFontDescriptor);
-            Some(Self(CTFont::with_font_descriptor(designed, size, std::ptr::null())))
+            Some(Self(CTFont::with_font_descriptor(
+                designed,
+                size,
+                std::ptr::null(),
+            )))
         }
     }
 }
@@ -84,12 +111,21 @@ impl Line {
         unsafe {
             attributes.set(kCTFontAttributeName, &font.0);
             attributes.set(kCTForegroundColorAttributeName, &color);
-            let string = CFAttributedString::new(None, Some(&CFString::from_str(text)), Some(as_cfdict(&attributes)))?;
+            let string = CFAttributedString::new(
+                None,
+                Some(&CFString::from_str(text)),
+                Some(as_cfdict(&attributes)),
+            )?;
             let line = CTLine::with_attributed_string(&string);
             let (mut ascent, mut descent, mut leading) = (0.0, 0.0, 0.0);
             let width = line.typographic_bounds(&mut ascent, &mut descent, &mut leading);
             let descent = descent.ceil();
-            Some(Self { line, width, height: ascent.ceil() + descent + leading.ceil(), descent })
+            Some(Self {
+                line,
+                width,
+                height: ascent.ceil() + descent + leading.ceil(),
+                descent,
+            })
         }
     }
 

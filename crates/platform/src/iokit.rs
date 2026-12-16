@@ -9,10 +9,18 @@ type IoObject = u32;
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
     fn IOServiceMatching(name: *const c_char) -> *mut c_void;
-    fn IOServiceGetMatchingServices(main_port: u32, matching: *mut c_void, existing: *mut IoObject) -> i32;
+    fn IOServiceGetMatchingServices(
+        main_port: u32,
+        matching: *mut c_void,
+        existing: *mut IoObject,
+    ) -> i32;
     fn IOIteratorNext(iterator: IoObject) -> IoObject;
-    fn IORegistryEntryCreateCFProperty(entry: IoObject, key: &CFString, allocator: *const c_void, options: u32)
-    -> *mut CFType;
+    fn IORegistryEntryCreateCFProperty(
+        entry: IoObject,
+        key: &CFString,
+        allocator: *const c_void,
+        options: u32,
+    ) -> *mut CFType;
     fn IORegistryEntryGetRegistryEntryID(entry: IoObject, id: *mut u64) -> i32;
     fn IOObjectRelease(object: IoObject) -> i32;
 }
@@ -58,7 +66,13 @@ pub fn accelerator_utilization(registry_id: Option<u64>) -> Option<f32> {
             // SAFETY: propiedad con +1 que pasa a CFRetained.
             .map(|p| unsafe { CFRetained::from_raw(p) })
             .and_then(|v| v.downcast::<CFDictionary>().ok())
-            .and_then(|d| string_keyed(&d).get(&util_key)?.downcast::<CFNumber>().ok()?.as_i64())
+            .and_then(|d| {
+                string_keyed(&d)
+                    .get(&util_key)?
+                    .downcast::<CFNumber>()
+                    .ok()?
+                    .as_i64()
+            })
             .map(|u| u.clamp(0, 100) as f32);
         if let Some(util) = util {
             let mut id = 0u64;

@@ -27,7 +27,11 @@ pub struct TokenStore {
 impl TokenStore {
     pub fn new(access: String, refresh: String) -> Self {
         Self {
-            session: Mutex::new(Session { access, refresh, generation: 0 }),
+            session: Mutex::new(Session {
+                access,
+                refresh,
+                generation: 0,
+            }),
             refreshing: Mutex::new(()),
             on_refresh: Mutex::new(None),
         }
@@ -52,7 +56,11 @@ impl TokenStore {
     /// Renueva los tokens con `renew` si nadie lo ha hecho desde `generation`.
     /// `renew` recibe el refresh token y devuelve el access token nuevo y el
     /// refresh token nuevo, o `None` para conservar el anterior.
-    pub fn refresh(&self, generation: u64, renew: impl FnOnce(&str) -> Result<(String, Option<String>)>) -> Result<()> {
+    pub fn refresh(
+        &self,
+        generation: u64,
+        renew: impl FnOnce(&str) -> Result<(String, Option<String>)>,
+    ) -> Result<()> {
         let _one = self.refreshing.lock();
         let refresh = {
             let s = self.session.lock();
@@ -90,16 +98,34 @@ mod tests {
         let log = seen.clone();
         store.set_on_refresh(move |access, refresh| log.lock().push((access, refresh)));
         let (_, generation) = store.access_token();
-        store.refresh(generation, |refresh| Ok((format!("a1-{refresh}"), Some("r1".into())))).unwrap();
+        store
+            .refresh(generation, |refresh| {
+                Ok((format!("a1-{refresh}"), Some("r1".into())))
+            })
+            .unwrap();
         // Otro hilo con la misma generación ya llega tarde: no se renueva otra vez.
-        store.refresh(generation, |_| panic!("ya renovado")).unwrap();
+        store
+            .refresh(generation, |_| panic!("ya renovado"))
+            .unwrap();
         // Sin refresh token nuevo se conserva el anterior.
-        store.refresh(generation + 1, |_| Ok(("a2".into(), None))).unwrap();
+        store
+            .refresh(generation + 1, |_| Ok(("a2".into(), None)))
+            .unwrap();
         assert_eq!(store.tokens(), ("a2".to_string(), "r1".to_string()));
         assert_eq!(store.access_token().1, generation + 2);
-        assert_eq!(*seen.lock(), [("a1-r0".to_string(), "r1".to_string()), ("a2".to_string(), "r1".to_string())]);
+        assert_eq!(
+            *seen.lock(),
+            [
+                ("a1-r0".to_string(), "r1".to_string()),
+                ("a2".to_string(), "r1".to_string())
+            ]
+        );
         // Si falla, los tokens no cambian ni se avisa.
-        assert!(store.refresh(generation + 2, |_| anyhow::bail!("sin red")).is_err());
+        assert!(
+            store
+                .refresh(generation + 2, |_| anyhow::bail!("sin red"))
+                .is_err()
+        );
         assert_eq!(store.access_token(), ("a2".to_string(), generation + 2));
         assert_eq!(seen.lock().len(), 2);
     }

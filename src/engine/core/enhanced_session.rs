@@ -9,13 +9,15 @@ use crate::config::{Canvas, Config, Destination, EncoderKind, RateControl};
 use crate::engine::enhanced::{self, CanvasInfo, EnhancedState, Interleaver, Plan};
 use crate::engine::flv::{self, StreamInfo};
 use crate::engine::output::{BroadcastOptions, Broadcaster, DestState};
-use crate::engine::video_encoder::{KeyframeClock, KeyframeRequester, VideoEncoder, VideoEncoderConfig};
+use crate::engine::video_encoder::{
+    KeyframeClock, KeyframeRequester, VideoEncoder, VideoEncoderConfig,
+};
 use crate::engine::{DestStats, Stats};
 use crate::i18n::tr;
 use anyhow::{Context, Result};
 use parking_lot::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 /// Las calidades de Twitch y su conexión.
@@ -70,7 +72,9 @@ impl Enhanced {
 impl Session {
     /// No queda nada que codificar.
     pub(super) fn is_empty(&self) -> bool {
-        self.pipelines.iter().all(Option::is_none) && self.recording.is_none() && self.enhanced.is_none()
+        self.pipelines.iter().all(Option::is_none)
+            && self.recording.is_none()
+            && self.enhanced.is_none()
     }
 
     pub(super) fn canvas_encoders(&self) -> CanvasEncoders {
@@ -148,7 +152,12 @@ impl Shared {
 /// Lienzos que se ofrecen a Twitch: el principal y, con Dual Format, el vertical.
 fn canvases(dest: &Destination, config: &Config, fps: u32) -> Vec<CanvasInfo> {
     let video = &config.video;
-    let mut canvases = vec![CanvasInfo { canvas: Canvas::Main, width: video.width, height: video.height, fps }];
+    let mut canvases = vec![CanvasInfo {
+        canvas: Canvas::Main,
+        width: video.width,
+        height: video.height,
+        fps,
+    }];
     if dest.enhanced_vertical && config.vertical.enabled {
         canvases.push(CanvasInfo {
             canvas: Canvas::Vertical,
@@ -170,25 +179,43 @@ impl Engine {
         let generation = shared.generation.load(Ordering::Acquire);
         let id = dest.id;
         let (engine, dest, config) = (self.clone(), dest.clone(), config.clone());
-        let spawned = std::thread::Builder::new().name("midulive-twitch-enhanced".into()).spawn(move || {
-            let fps = config.video.fps.max(1);
-            let offered = canvases(&dest, &config, fps);
-            #[cfg(test)]
-            let plan = {
-                let _ = (&offered, enhanced::CONFIG_URL, enhanced::request as fn(&str, &[CanvasInfo]) -> Result<Plan>);
-                engine.inner.enhanced.plan_for_tests.lock().clone().context("sin configuración de prueba")
-            };
-            #[cfg(not(test))]
-            let plan = enhanced::request(dest.key.trim(), &offered);
-            engine.install_enhanced(&dest, &config, plan, generation);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("midulive-twitch-enhanced".into())
+            .spawn(move || {
+                let fps = config.video.fps.max(1);
+                let offered = canvases(&dest, &config, fps);
+                #[cfg(test)]
+                let plan = {
+                    let _ = (
+                        &offered,
+                        enhanced::CONFIG_URL,
+                        enhanced::request as fn(&str, &[CanvasInfo]) -> Result<Plan>,
+                    );
+                    engine
+                        .inner
+                        .enhanced
+                        .plan_for_tests
+                        .lock()
+                        .clone()
+                        .context("sin configuración de prueba")
+                };
+                #[cfg(not(test))]
+                let plan = enhanced::request(dest.key.trim(), &offered);
+                engine.install_enhanced(&dest, &config, plan, generation);
+            });
         if let Err(e) = spawned {
             log::warn!("No se pudo lanzar Enhanced Broadcasting: {e}");
             self.inner.enhanced.cancel(id);
         }
     }
 
-    fn install_enhanced(&self, dest: &Destination, config: &Config, plan: Result<Plan>, generation: u64) {
+    fn install_enhanced(
+        &self,
+        dest: &Destination,
+        config: &Config,
+        plan: Result<Plan>,
+        generation: u64,
+    ) {
         let _install = self.inner.enhanced.installing.lock();
         // Se detuvo la emisión o se quitó el destino mientras tanto.
         if !self.inner.enhanced.take_pending(dest.id, generation) {
@@ -201,8 +228,10 @@ impl Engine {
         let error = match built {
             Ok(plan) => {
                 log::info!("Twitch Enhanced Broadcasting: {}", plan.summary());
-                *self.inner.enhanced.state.lock() =
-                    Some(EnhancedState::Active { summary: plan.summary(), warning: plan.warning });
+                *self.inner.enhanced.state.lock() = Some(EnhancedState::Active {
+                    summary: plan.summary(),
+                    warning: plan.warning,
+                });
                 if self.inner.enhanced.generation.load(Ordering::Acquire) != generation {
                     self.remove_destination(dest.id);
                 }
@@ -222,7 +251,8 @@ impl Engine {
         log::warn!("Twitch Enhanced Broadcasting no disponible: {reason}");
         *self.inner.enhanced.state.lock() = Some(EnhancedState::Fallback(reason));
         let out = &config.output;
-        let fits = !out.encoder.is_hevc() && config.canvas_bitrate(Canvas::Main) <= dest.platform.max_bitrate_kbps();
+        let fits = !out.encoder.is_hevc()
+            && config.canvas_bitrate(Canvas::Main) <= dest.platform.max_bitrate_kbps();
         let added = if fits && !config.has_twitch_only_sources() {
             self.add_regular_destination(dest, config)
         } else {
@@ -247,16 +277,14 @@ impl Engine {
         }
     }
 
-    fn build_enhanced(
-        &self,
-        dest: &Destination,
-        config: &Config,
-        plan: &Plan,
-    ) -> Result<()> {
+    fn build_enhanced(&self, dest: &Destination, config: &Config, plan: &Plan) -> Result<()> {
         let _init = self.inner.pipeline_init.lock();
         let fps = config.video.fps.max(1);
         let out = &config.output;
-        let first = plan.tracks.first().context(tr("Twitch no ha devuelto calidades", "Twitch returned no quality levels"))?;
+        let first = plan.tracks.first().context(tr(
+            "Twitch no ha devuelto calidades",
+            "Twitch returned no quality levels",
+        ))?;
         let first_div = first.divisor.max(1);
         let hub = Arc::new(Hub {
             interleaver: Some(Mutex::new(Interleaver::new(plan.tracks.len()))),
@@ -299,7 +327,12 @@ impl Engine {
                 keyframes.clone(),
             )
             .with_context(|| {
-                trf!("No se pudo crear el codificador de {}×{}", "Could not create the {}×{} encoder", t.width, t.height)
+                trf!(
+                    "No se pudo crear el codificador de {}×{}",
+                    "Could not create the {}×{} encoder",
+                    t.width,
+                    t.height
+                )
             })?;
             sizes[ix(t.canvas)] = Some(config.canvas_size(t.canvas));
             tracks.push(Track {
@@ -312,8 +345,13 @@ impl Engine {
                 divisor,
             });
         }
-        let vertical_changed = sizes[ix(Canvas::Vertical)].is_some_and(|vsize| self.inner.set_vertical_size(Some(vsize)));
-        let target = Destination { server: plan.server.clone(), key: plan.key.clone(), ..dest.clone() };
+        let vertical_changed = sizes[ix(Canvas::Vertical)]
+            .is_some_and(|vsize| self.inner.set_vertical_size(Some(vsize)));
+        let target = Destination {
+            server: plan.server.clone(),
+            key: plan.key.clone(),
+            ..dest.clone()
+        };
         let options = BroadcastOptions {
             // Sin `fourCcList`: cada paquete multipista lleva el FourCC de su códec.
             hevc: false,
@@ -328,13 +366,25 @@ impl Engine {
         session.audio.add(&hub);
         let headers = hub.headers.lock().clone();
         let broadcaster = Broadcaster::start(
-            self.inner.output_workers.clone(), &[target], options, headers, keyframe_requester(&tracks),
+            self.inner.output_workers.clone(),
+            &[target],
+            options,
+            headers,
+            keyframe_requester(&tracks),
         );
         *hub.broadcaster.write() = Some(broadcaster);
         hub.sync_headers();
-        let governor = out.dynamic_bitrate.then(|| Mutex::new(Governor::new(plan.total_kbps(), tracks.len())));
+        let governor = out
+            .dynamic_bitrate
+            .then(|| Mutex::new(Governor::new(plan.total_kbps(), tracks.len())));
         session.enhanced = Some(Enhanced {
-            dest_id: dest.id, dest: dest.clone(), config: config.clone(), tracks, hub, canvases: sizes, governor,
+            dest_id: dest.id,
+            dest: dest.clone(),
+            config: config.clone(),
+            tracks,
+            hub,
+            canvases: sizes,
+            governor,
         });
         self.inner.publish_encoders(Some(session));
         drop(guard);
@@ -356,13 +406,20 @@ impl Engine {
         }
         let (dest, config) = {
             let mut guard = self.inner.session.lock();
-            let Some(session) = guard.as_mut() else { return };
-            let Some(e) = session.enhanced.as_ref() else { return };
+            let Some(session) = guard.as_mut() else {
+                return;
+            };
+            let Some(e) = session.enhanced.as_ref() else {
+                return;
+            };
             if !e.config.output.auto_reconnect {
                 return;
             }
-            let failed = e.hub.broadcaster.read().as_ref()
-                .is_some_and(|b| b.statuses().iter().any(|s| matches!(s.state(), DestState::Failed(_))));
+            let failed = e.hub.broadcaster.read().as_ref().is_some_and(|b| {
+                b.statuses()
+                    .iter()
+                    .any(|s| matches!(s.state(), DestState::Failed(_)))
+            });
             if !failed {
                 return;
             }
@@ -373,7 +430,10 @@ impl Engine {
             self.inner.publish_encoders(Some(session));
             revived
         };
-        log::warn!("{}: la conexión no se recuperó; se vuelve a pedir la configuración a Twitch", dest.name);
+        log::warn!(
+            "{}: la conexión no se recuperó; se vuelve a pedir la configuración a Twitch",
+            dest.name
+        );
         self.start_enhanced(&dest, &config);
     }
 
@@ -384,7 +444,9 @@ impl Engine {
             return true;
         }
         let mut guard = self.inner.session.lock();
-        let Some(session) = guard.as_mut() else { return false };
+        let Some(session) = guard.as_mut() else {
+            return false;
+        };
         if session.enhanced.as_ref().is_none_or(|e| e.dest_id != id) {
             return false;
         }
@@ -398,7 +460,12 @@ impl Engine {
     pub(super) fn enhanced_stats(&self, session: Option<&Session>, stats: &mut Stats) {
         if let Some(e) = session.and_then(|s| s.enhanced.as_ref()) {
             for t in &e.tracks {
-                stats.add_encoder(t.canvas, t.kind, &t.encoder, Some(format!("Twitch {}×{}", t.width, t.height)));
+                stats.add_encoder(
+                    t.canvas,
+                    t.kind,
+                    &t.encoder,
+                    Some(format!("Twitch {}×{}", t.width, t.height)),
+                );
             }
             if let Some(b) = e.hub.broadcaster.read().as_ref() {
                 stats.add_destinations(b);
@@ -422,7 +489,11 @@ impl Engine {
 /// como RTMP normal).
 fn fallback_plan(dest: &Destination, config: &Config) -> Plan {
     let out = &config.output;
-    let kind = if out.encoder == EncoderKind::H264Software { EncoderKind::H264Software } else { EncoderKind::H264Hardware };
+    let kind = if out.encoder == EncoderKind::H264Software {
+        EncoderKind::H264Software
+    } else {
+        EncoderKind::H264Hardware
+    };
     Plan {
         server: dest.server.clone(),
         key: dest.key.clone(),
@@ -432,7 +503,9 @@ fn fallback_plan(dest: &Destination, config: &Config) -> Plan {
             height: config.video.height,
             kind,
             profile: out.profile,
-            kbps: config.canvas_bitrate(Canvas::Main).min(dest.platform.max_bitrate_kbps()),
+            kbps: config
+                .canvas_bitrate(Canvas::Main)
+                .min(dest.platform.max_bitrate_kbps()),
             keyint_sec: out.keyframe_interval_sec.clamp(1, 10),
             divisor: 1,
         }],
@@ -445,17 +518,25 @@ pub(super) fn adapt_enhanced(session: &Session, now: Instant) {
     let Some(e) = &session.enhanced else { return };
     let Some(governor) = &e.governor else { return };
     let broadcaster = e.hub.broadcaster.read();
-    let Some(broadcaster) = broadcaster.as_ref() else { return };
+    let Some(broadcaster) = broadcaster.as_ref() else {
+        return;
+    };
     let samples = broadcaster.queue_samples();
     let current: u32 = e.tracks.iter().map(|t| t.encoder.bitrate_kbps()).sum();
     if let Some(total) = governor.lock().step(&samples, current, now) {
         // VideoToolbox admite como mínimo 100 kbps por pista. Distribuye sólo
         // el resto del presupuesto y conserva el sobrante de cada redondeo.
         let mut available = total.saturating_sub(100 * e.tracks.len() as u32);
-        let mut weight: u64 = e.tracks.iter().map(|t| u64::from(t.kbps.saturating_sub(100))).sum();
+        let mut weight: u64 = e
+            .tracks
+            .iter()
+            .map(|t| u64::from(t.kbps.saturating_sub(100)))
+            .sum();
         for t in &e.tracks {
             let share = u64::from(t.kbps.saturating_sub(100));
-            let extra = (u64::from(available) * share).checked_div(weight).unwrap_or(0) as u32;
+            let extra = (u64::from(available) * share)
+                .checked_div(weight)
+                .unwrap_or(0) as u32;
             let kbps = 100 + extra;
             if kbps != t.encoder.bitrate_kbps() {
                 t.encoder.set_bitrate(kbps);
@@ -463,7 +544,10 @@ pub(super) fn adapt_enhanced(session: &Session, now: Instant) {
             available -= extra;
             weight -= share;
         }
-        log::info!("Bitrate dinámico (Twitch, {} calidades): {current} → {total} kbps", e.tracks.len());
+        log::info!(
+            "Bitrate dinámico (Twitch, {} calidades): {current} → {total} kbps",
+            e.tracks.len()
+        );
     }
 }
 
@@ -503,7 +587,9 @@ pub(super) mod tests {
         fake_server_with_pause(None)
     }
 
-    fn fake_server_with_pause(resume: Option<mpsc::Receiver<()>>) -> (u16, mpsc::Receiver<Message>) {
+    fn fake_server_with_pause(
+        resume: Option<mpsc::Receiver<()>>,
+    ) -> (u16, mpsc::Receiver<Message>) {
         let (port, rx, _) = fake_publications(resume, 0);
         (port, rx)
     }
@@ -511,7 +597,8 @@ pub(super) mod tests {
     /// Acepta `cuts + 1` publicaciones; las `cuts` primeras se cortan al recibir
     /// la señal del emisor devuelto.
     fn fake_publications(
-        mut resume: Option<mpsc::Receiver<()>>, cuts: usize,
+        mut resume: Option<mpsc::Receiver<()>>,
+        cuts: usize,
     ) -> (u16, mpsc::Receiver<Message>, mpsc::Sender<()>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -519,14 +606,21 @@ pub(super) mod tests {
         let (cut_tx, cut_rx) = mpsc::channel();
         std::thread::spawn(move || {
             for publication in 0..=cuts {
-                serve_publication(&listener, &tx, resume.take(), (publication < cuts).then_some(&cut_rx));
+                serve_publication(
+                    &listener,
+                    &tx,
+                    resume.take(),
+                    (publication < cuts).then_some(&cut_rx),
+                );
             }
         });
         (port, rx, cut_tx)
     }
 
     fn serve_publication(
-        listener: &TcpListener, tx: &mpsc::Sender<Message>, mut resume: Option<mpsc::Receiver<()>>,
+        listener: &TcpListener,
+        tx: &mpsc::Sender<Message>,
+        mut resume: Option<mpsc::Receiver<()>>,
         cut: Option<&mpsc::Receiver<()>>,
     ) {
         // Una sonda HTTP local puede abrir el puerto antes que el emisor.
@@ -534,7 +628,8 @@ pub(super) mod tests {
         let mut c0c1 = [0u8; 1537];
         let mut sock = loop {
             let (mut sock, _) = listener.accept().unwrap();
-            sock.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            sock.set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
             if sock.read_exact(&mut c0c1[..1]).is_ok() && c0c1[0] == 3 {
                 break sock;
             }
@@ -563,17 +658,39 @@ pub(super) mod tests {
             for msg in reader.feed(&buf[..n]).unwrap() {
                 if msg.type_id == 20 {
                     let cmd = crate::engine::flv::amf_decode_all(&msg.payload);
-                    let name = cmd.first().and_then(Amf::as_str).unwrap_or_default().to_string();
+                    let name = cmd
+                        .first()
+                        .and_then(Amf::as_str)
+                        .unwrap_or_default()
+                        .to_string();
                     let txn = cmd.get(1).and_then(Amf::as_f64).unwrap_or(0.0);
                     match name.as_str() {
-                        "connect" => reply(&mut sock, &[Amf::str("_result"), Amf::Number(txn), Amf::Null, Amf::Null]),
-                        "createStream" => {
-                            reply(&mut sock, &[Amf::str("_result"), Amf::Number(txn), Amf::Null, Amf::Number(1.0)])
-                        }
+                        "connect" => reply(
+                            &mut sock,
+                            &[Amf::str("_result"), Amf::Number(txn), Amf::Null, Amf::Null],
+                        ),
+                        "createStream" => reply(
+                            &mut sock,
+                            &[
+                                Amf::str("_result"),
+                                Amf::Number(txn),
+                                Amf::Null,
+                                Amf::Number(1.0),
+                            ],
+                        ),
                         "publish" => {
-                            let key = cmd.get(3).and_then(Amf::as_str).unwrap_or_default().to_string();
-                            tx.send(Message { type_id: 0, stream_id: 0, timestamp: 0, payload: key.into_bytes() })
-                                .ok();
+                            let key = cmd
+                                .get(3)
+                                .and_then(Amf::as_str)
+                                .unwrap_or_default()
+                                .to_string();
+                            tx.send(Message {
+                                type_id: 0,
+                                stream_id: 0,
+                                timestamp: 0,
+                                payload: key.into_bytes(),
+                            })
+                            .ok();
                             reply(
                                 &mut sock,
                                 &[
@@ -593,7 +710,9 @@ pub(super) mod tests {
                         _ => {}
                     }
                 } else if matches!(msg.type_id, 8 | 9 | 18) {
-                    if tx.send(msg).is_err() || cut.is_some_and(|c| c.try_recv().is_ok()) { return; }
+                    if tx.send(msg).is_err() || cut.is_some_and(|c| c.try_recv().is_ok()) {
+                        return;
+                    }
                 }
             }
         }
@@ -640,7 +759,10 @@ pub(super) mod tests {
             tracks: vec![
                 track(1920, 1080, EncoderKind::H264Hardware, 6000),
                 // A la mitad de fps: sus keyframes deben coincidir con los de las demás.
-                TrackPlan { divisor: 2, ..track(640, 360, EncoderKind::H264Hardware, 800) },
+                TrackPlan {
+                    divisor: 2,
+                    ..track(640, 360, EncoderKind::H264Hardware, 800)
+                },
                 track(1080, 1920, EncoderKind::HevcHardware, 3000),
             ],
             warning: None,
@@ -649,17 +771,27 @@ pub(super) mod tests {
         *engine.inner.enhanced.pending.lock() = Some(dest.id);
         let generation = engine.inner.enhanced.generation.load(Ordering::Acquire);
         engine.install_enhanced(&dest, &config, Ok(plan), generation);
-        assert!(matches!(engine.stats().enhanced, Some(EnhancedState::Active { .. })));
+        assert!(matches!(
+            engine.stats().enhanced,
+            Some(EnhancedState::Active { .. })
+        ));
 
         // El servidor corta la primera publicación. En las dos se comprueban las
         // cabeceras, el arranque por keyframe y el reloj compartido con AAC.
         for publication in 0..2 {
             let deadline = Instant::now() + Duration::from_secs(10);
             let publish = loop {
-                let msg = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).expect("publish");
-                if msg.type_id == 0 { break msg; }
+                let msg = rx
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .expect("publish");
+                if msg.type_id == 0 {
+                    break msg;
+                }
             };
-            assert_eq!(String::from_utf8(publish.payload).unwrap(), "live_test?clientConfigId=abc");
+            assert_eq!(
+                String::from_utf8(publish.payload).unwrap(),
+                "live_test?clientConfigId=abc"
+            );
             let mut seen_header = [false; 3];
             let mut seen_delta = [false; 3];
             let mut last_ts = [None; 3];
@@ -668,15 +800,28 @@ pub(super) mod tests {
             let mut metadata = false;
             let deadline = Instant::now() + Duration::from_secs(15);
             while seen_delta.contains(&false) || last_audio_ts.is_none() {
-                let remaining = deadline.checked_duration_since(Instant::now()).expect("tiempo de espera agotado");
-                let msg = rx.recv_timeout(remaining).expect("keyframe y vídeo intermedio por pista");
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .expect("tiempo de espera agotado");
+                let msg = rx
+                    .recv_timeout(remaining)
+                    .expect("keyframe y vídeo intermedio por pista");
                 match msg.type_id {
                     18 => metadata = true,
                     8 if msg.payload.get(1) == Some(&1) => {
-                        assert!(last_ts.iter().any(Option::is_some), "AAC empieza con vídeo decodificable");
-                        assert!(msg.timestamp >= last_frame_ts, "AAC intercalado con el vídeo");
+                        assert!(
+                            last_ts.iter().any(Option::is_some),
+                            "AAC empieza con vídeo decodificable"
+                        );
+                        assert!(
+                            msg.timestamp >= last_frame_ts,
+                            "AAC intercalado con el vídeo"
+                        );
                         if let Some(previous) = last_audio_ts {
-                            assert!(matches!(msg.timestamp - previous, 21 | 22), "1024 muestras a 48 kHz");
+                            assert!(
+                                matches!(msg.timestamp - previous, 21 | 22),
+                                "1024 muestras a 48 kHz"
+                            );
                         }
                         last_frame_ts = msg.timestamp;
                         last_audio_ts = Some(msg.timestamp);
@@ -685,24 +830,37 @@ pub(super) mod tests {
                         let (track, header, keyframe, fourcc) = parse_video(&msg.payload);
                         let t = track as usize;
                         assert!(t < 3, "pista {t}");
-                        assert_eq!(&fourcc, if t == 2 { b"hvc1" } else { b"avc1" }, "códec de la pista {t}");
+                        assert_eq!(
+                            &fourcc,
+                            if t == 2 { b"hvc1" } else { b"avc1" },
+                            "códec de la pista {t}"
+                        );
                         if header {
                             seen_header[t] = true;
                             continue;
                         }
                         assert!(metadata, "onMetaData antes que el vídeo");
-                        assert!(seen_header[t], "cabecera de la pista {t} antes que sus frames");
+                        assert!(
+                            seen_header[t],
+                            "cabecera de la pista {t} antes que sus frames"
+                        );
                         if let Some(previous) = last_ts[t] {
                             assert!(msg.timestamp >= previous, "pista {t} en orden");
                         } else {
                             assert!(keyframe, "la pista {t} empieza en keyframe");
                         }
                         if last_ts.iter().all(Option::is_none) {
-                            assert_eq!(msg.timestamp, 0, "el primer keyframe fija el origen de la publicación");
+                            assert_eq!(
+                                msg.timestamp, 0,
+                                "el primer keyframe fija el origen de la publicación"
+                            );
                         }
                         seen_delta[t] |= !keyframe;
                         last_ts[t] = Some(msg.timestamp);
-                        assert!(msg.timestamp >= last_frame_ts, "pistas intercaladas por tiempo");
+                        assert!(
+                            msg.timestamp >= last_frame_ts,
+                            "pistas intercaladas por tiempo"
+                        );
                         last_frame_ts = msg.timestamp;
                     }
                     _ => {}
@@ -720,7 +878,9 @@ pub(super) mod tests {
         let mut headers = [false; 3];
         let mut keys = [None; 3];
         loop {
-            let msg = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap();
+            let msg = rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
             assert_ne!(msg.type_id, 0, "la publicación RTMP sigue abierta");
             if msg.type_id == 9 {
                 let (track, header, key, _) = parse_video(&msg.payload);
@@ -732,18 +892,26 @@ pub(super) mod tests {
                     keys[t] = Some(msg.timestamp);
                 }
             }
-            if keys.iter().all(Option::is_some) && msg.type_id == 8 && msg.payload.get(1) == Some(&1) {
+            if keys.iter().all(Option::is_some)
+                && msg.type_id == 8
+                && msg.payload.get(1) == Some(&1)
+            {
                 assert!(msg.timestamp >= keys.iter().flatten().copied().max().unwrap());
                 break;
             }
         }
-        assert!(keys.iter().all(|k| *k == keys[0]), "el keyframe pedido cae en el mismo frame en todas: {keys:?}");
+        assert!(
+            keys.iter().all(|k| *k == keys[0]),
+            "el keyframe pedido cae en el mismo frame en todas: {keys:?}"
+        );
 
         // Los GOP siguientes (1 s) también empiezan en el mismo frame en todas las calidades.
         let mut gops: [Vec<u32>; 3] = Default::default();
         let deadline = Instant::now() + Duration::from_millis(2600);
         while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-            let Ok(msg) = rx.recv_timeout(remaining) else { break };
+            let Ok(msg) = rx.recv_timeout(remaining) else {
+                break;
+            };
             if msg.type_id == 9 {
                 let (track, header, key, _) = parse_video(&msg.payload);
                 if key && !header && Some(msg.timestamp) > keys[0] {
@@ -756,18 +924,31 @@ pub(super) mod tests {
         }
         let common = gops.iter().map(Vec::len).min().unwrap();
         assert!(common >= 2, "{gops:?}");
-        assert!(gops.iter().all(|g| g[..common] == gops[0][..common]), "{gops:?}");
+        assert!(
+            gops.iter().all(|g| g[..common] == gops[0][..common]),
+            "{gops:?}"
+        );
 
         let stats = engine.stats();
         let twitch: Vec<_> = stats.dests.iter().filter(|d| d.id == dest.id).collect();
         assert_eq!(twitch.len(), 1);
         assert_eq!(twitch[0].state, Some(DestState::Live));
-        let details: Vec<_> = stats.encoders.iter().filter_map(|e| e.detail.clone()).collect();
-        assert_eq!(details, ["Twitch 1920×1080", "Twitch 640×360", "Twitch 1080×1920"]);
+        let details: Vec<_> = stats
+            .encoders
+            .iter()
+            .filter_map(|e| e.detail.clone())
+            .collect();
+        assert_eq!(
+            details,
+            ["Twitch 1920×1080", "Twitch 640×360", "Twitch 1080×1920"]
+        );
         assert!(stats.encoders.iter().all(|e| e.hardware == Some(true)));
 
         engine.stop_stream();
-        assert!(engine.inner.session.lock().is_none(), "sin emisión no queda sesión");
+        assert!(
+            engine.inner.session.lock().is_none(),
+            "sin emisión no queda sesión"
+        );
         assert_eq!(engine.stats().enhanced, None);
         engine.shutdown();
     }
@@ -785,35 +966,61 @@ pub(super) mod tests {
         let (request, requested) = mpsc::channel();
         let workers = OutputWorkers::default();
         let broadcaster = Broadcaster::start(
-            workers.clone(), &[dest],
-            BroadcastOptions { hevc: false, auto_reconnect: false, max_reconnect_attempts: Some(0), video_tracks: 1 },
-            Headers::default(), Arc::new(move |track, need| { let _ = request.send((track, need)); }),
+            workers.clone(),
+            &[dest],
+            BroadcastOptions {
+                hevc: false,
+                auto_reconnect: false,
+                max_reconnect_attempts: Some(0),
+                video_tracks: 1,
+            },
+            Headers::default(),
+            Arc::new(move |track, need| {
+                let _ = request.send((track, need));
+            }),
         );
         let timeout = Duration::from_secs(5);
-        assert_eq!(requested.recv_timeout(timeout).unwrap(), (None, KeyframeNeed::Now));
+        assert_eq!(
+            requested.recv_timeout(timeout).unwrap(),
+            (None, KeyframeNeed::Now)
+        );
         let packet = |keyframe, timestamp| {
             flv::video_frame_track(64 * 1024, keyframe, timestamp, 0, false, 1, |dst| {
                 dst.resize(dst.len() + 64 * 1024, 1);
                 true
-            }).unwrap()
+            })
+            .unwrap()
         };
         let delta = packet(false, 100);
         broadcaster.push(&packet(true, 0));
-        for _ in 0..8192 { broadcaster.push(&delta); }
+        for _ in 0..8192 {
+            broadcaster.push(&delta);
+        }
         assert!(broadcaster.queue_samples()[0].overflows > 0);
         resume.send(()).unwrap();
-        assert_eq!(requested.recv_timeout(timeout).unwrap(), (Some(1), KeyframeNeed::Recovery));
+        assert_eq!(
+            requested.recv_timeout(timeout).unwrap(),
+            (Some(1), KeyframeNeed::Recovery)
+        );
         broadcaster.push(&packet(true, 200));
         broadcaster.push(&packet(false, 201));
         let deadline = Instant::now() + timeout;
         let mut recovered = false;
         loop {
-            let msg = received.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap();
-            if msg.type_id != 9 { continue; }
+            let msg = received
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap();
+            if msg.type_id != 9 {
+                continue;
+            }
             let (track, _, key, _) = parse_video(&msg.payload);
             assert_eq!(track, 1);
-            if msg.timestamp == 200 { recovered = key; }
-            if msg.timestamp == 201 { break; }
+            if msg.timestamp == 200 {
+                recovered = key;
+            }
+            if msg.timestamp == 201 {
+                break;
+            }
         }
         assert!(recovered, "la pista reanuda con el keyframe solicitado");
         broadcaster.stop();
@@ -823,7 +1030,10 @@ pub(super) mod tests {
     /// Emisión en marcha con un Twitch con Enhanced Broadcasting a la que Twitch
     /// no da configuración (`reason`): queda el respaldo, publicando en el
     /// servidor de prueba que devuelve.
-    fn fallback_engine(config: &Config, reason: &str) -> (Engine, async_channel::Receiver<()>, mpsc::Receiver<Message>) {
+    fn fallback_engine(
+        config: &Config,
+        reason: &str,
+    ) -> (Engine, async_channel::Receiver<()>, mpsc::Receiver<Message>) {
         let (engine, preview) = Engine::new(config);
         let (port, rx) = fake_server();
         let mut dest = Destination::new(Platform::Twitch);
@@ -842,7 +1052,10 @@ pub(super) mod tests {
     fn fallback_to_regular_stream() {
         let config = stream_config();
         let (engine, _preview, rx) = fallback_engine(&config, "GPU no soportada");
-        assert_eq!(engine.stats().enhanced, Some(EnhancedState::Fallback("GPU no soportada".into())));
+        assert_eq!(
+            engine.stats().enhanced,
+            Some(EnhancedState::Fallback("GPU no soportada".into()))
+        );
         let publish = rx.recv_timeout(Duration::from_secs(10)).expect("publish");
         assert_eq!(String::from_utf8(publish.payload).unwrap(), "live_plain");
         engine.stop_stream();
@@ -859,15 +1072,26 @@ pub(super) mod tests {
         {
             let guard = engine.inner.session.lock();
             let session = guard.as_ref().unwrap();
-            assert!(session.pipelines[0].is_none(), "no debe compartir el codificador de 10 Mbps");
-            let tracks = &session.enhanced.as_ref().expect("codificador propio").tracks;
-            assert_eq!(tracks.iter().map(|t| (t.kbps, t.kind)).collect::<Vec<_>>(), [(8_500, EncoderKind::H264Hardware)]);
+            assert!(
+                session.pipelines[0].is_none(),
+                "no debe compartir el codificador de 10 Mbps"
+            );
+            let tracks = &session
+                .enhanced
+                .as_ref()
+                .expect("codificador propio")
+                .tracks;
+            assert_eq!(
+                tracks.iter().map(|t| (t.kbps, t.kind)).collect::<Vec<_>>(),
+                [(8_500, EncoderKind::H264Hardware)]
+            );
         }
         let publish = rx.recv_timeout(Duration::from_secs(10)).expect("publish");
         assert_eq!(String::from_utf8(publish.payload).unwrap(), "live_plain");
         // Una sola pista: va como RTMP normal (H.264 clásico, sin multipista).
         let video = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(10)).ok())
-            .find(|m| m.type_id == 9 && m.payload.len() > 5).expect("vídeo");
+            .find(|m| m.type_id == 9 && m.payload.len() > 5)
+            .expect("vídeo");
         assert_eq!(video.payload[0] & 0x80, 0);
         engine.stop_stream();
         engine.shutdown();
@@ -880,20 +1104,42 @@ pub(super) mod tests {
         let mut config = stream_config();
         config.output.video_bitrate_kbps = 4_000;
         let canvas = (config.video.width, config.video.height);
-        let alerts = crate::config::Source::new("Alertas", crate::config::SourceKind::TwitchAlerts(Default::default()), canvas);
+        let alerts = crate::config::Source::new(
+            "Alertas",
+            crate::config::SourceKind::TwitchAlerts(Default::default()),
+            canvas,
+        );
         config.scenes[0].sources.push(alerts);
         let (engine, _preview, rx) = fallback_engine(&config, "no disponible");
         {
             let guard = engine.inner.session.lock();
             let session = guard.as_ref().unwrap();
-            assert!(session.pipelines[0].is_none(), "no comparte el codificador del lienzo");
-            let tracks = &session.enhanced.as_ref().expect("codificador propio").tracks;
+            assert!(
+                session.pipelines[0].is_none(),
+                "no comparte el codificador del lienzo"
+            );
+            let tracks = &session
+                .enhanced
+                .as_ref()
+                .expect("codificador propio")
+                .tracks;
             assert_eq!(tracks.iter().map(|t| t.kbps).collect::<Vec<_>>(), [4_000]);
             let [main, _] = session.canvas_encoders();
             let (encoders, _) = main.expect("lienzo principal");
-            assert!(encoders.iter().all(|(_, _, twitch)| *twitch), "su codificador recibe las capas de Twitch");
+            assert!(
+                encoders.iter().all(|(_, _, twitch)| *twitch),
+                "su codificador recibe las capas de Twitch"
+            );
         }
-        assert_eq!(String::from_utf8(rx.recv_timeout(Duration::from_secs(10)).expect("publish").payload).unwrap(), "live_plain");
+        assert_eq!(
+            String::from_utf8(
+                rx.recv_timeout(Duration::from_secs(10))
+                    .expect("publish")
+                    .payload
+            )
+            .unwrap(),
+            "live_plain"
+        );
         engine.stop_stream();
         engine.shutdown();
     }
@@ -908,19 +1154,24 @@ pub(super) mod tests {
         config.destinations.clear();
         let (port, _youtube) = fake_server();
         let mut youtube = Destination::new(Platform::YouTube);
-        (youtube.server, youtube.key, youtube.enabled) = (format!("rtmp://127.0.0.1:{port}/app"), "a".into(), true);
+        (youtube.server, youtube.key, youtube.enabled) =
+            (format!("rtmp://127.0.0.1:{port}/app"), "a".into(), true);
         config.destinations.push(youtube);
         let (engine, _preview) = Engine::new(&config);
         engine.start_stream(&config).unwrap();
         let bitrates = || {
             let guard = engine.inner.session.lock();
             let p = guard.as_ref().unwrap().pipelines[0].as_ref().unwrap();
-            (p.encoder.bitrate_kbps(), p.governor.as_ref().unwrap().lock().target)
+            (
+                p.encoder.bitrate_kbps(),
+                p.governor.as_ref().unwrap().lock().target,
+            )
         };
         assert_eq!(bitrates(), (10_000, 10_000));
         let (port, _kick) = fake_server();
         let mut kick = Destination::new(Platform::Kick);
-        (kick.server, kick.key, kick.enabled) = (format!("rtmp://127.0.0.1:{port}/app"), "b".into(), true);
+        (kick.server, kick.key, kick.enabled) =
+            (format!("rtmp://127.0.0.1:{port}/app"), "b".into(), true);
         engine.add_destination(&kick, &config).unwrap();
         assert_eq!(bitrates(), (8_000, 8_000));
         engine.stop_stream();
@@ -934,7 +1185,11 @@ pub(super) mod tests {
         let mut config = stream_config();
         config.output.max_reconnect_attempts = 1;
         let (engine, _preview) = Engine::new(&config);
-        let dead = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        let dead = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let (port, rx) = fake_server();
         let mut dest = Destination::new(Platform::Twitch);
         dest.key = "live_test".into();
@@ -943,26 +1198,46 @@ pub(super) mod tests {
             server: format!("rtmp://127.0.0.1:{port}/app"),
             key: key.into(),
             tracks: vec![TrackPlan {
-                canvas: Canvas::Main, width: 640, height: 360, kind: EncoderKind::H264Hardware,
-                profile: H264Profile::High, kbps: 800, keyint_sec: 1, divisor: 1,
+                canvas: Canvas::Main,
+                width: 640,
+                height: 360,
+                kind: EncoderKind::H264Hardware,
+                profile: H264Profile::High,
+                kbps: 800,
+                keyint_sec: 1,
+                divisor: 1,
             }],
             warning: None,
         };
-        *engine.inner.enhanced.plan_for_tests.lock() = Some(plan(port, "live_test?clientConfigId=nueva"));
+        *engine.inner.enhanced.plan_for_tests.lock() =
+            Some(plan(port, "live_test?clientConfigId=nueva"));
         *engine.inner.stream_started.lock() = Some(Instant::now());
         *engine.inner.enhanced.pending.lock() = Some(dest.id);
         let generation = engine.inner.enhanced.generation.load(Ordering::Acquire);
-        engine.install_enhanced(&dest, &config, Ok(plan(dead, "live_test?clientConfigId=vieja")), generation);
+        engine.install_enhanced(
+            &dest,
+            &config,
+            Ok(plan(dead, "live_test?clientConfigId=vieja")),
+            generation,
+        );
         let deadline = Instant::now() + Duration::from_secs(15);
         let publish = loop {
             assert!(Instant::now() < deadline, "no se rehízo la conexión");
             engine.revive_enhanced();
-            if let Ok(msg) = rx.recv_timeout(Duration::from_millis(100)) && msg.type_id == 0 {
+            if let Ok(msg) = rx.recv_timeout(Duration::from_millis(100))
+                && msg.type_id == 0
+            {
                 break msg;
             }
         };
-        assert_eq!(String::from_utf8(publish.payload).unwrap(), "live_test?clientConfigId=nueva");
-        assert!(matches!(engine.stats().enhanced, Some(EnhancedState::Active { .. })));
+        assert_eq!(
+            String::from_utf8(publish.payload).unwrap(),
+            "live_test?clientConfigId=nueva"
+        );
+        assert!(matches!(
+            engine.stats().enhanced,
+            Some(EnhancedState::Active { .. })
+        ));
         engine.stop_stream();
         engine.shutdown();
     }
@@ -977,7 +1252,13 @@ pub(super) mod tests {
         *engine.inner.stream_started.lock() = Some(Instant::now());
         *engine.inner.enhanced.pending.lock() = Some(dest.id);
         let generation = engine.inner.enhanced.generation.load(Ordering::Acquire);
-        assert!(engine.stats().dests.iter().any(|d| d.id == dest.id && d.state == Some(DestState::Connecting)));
+        assert!(
+            engine
+                .stats()
+                .dests
+                .iter()
+                .any(|d| d.id == dest.id && d.state == Some(DestState::Connecting))
+        );
         engine.stop_stream();
         engine.install_enhanced(&dest, &config, Err(anyhow::anyhow!("tarde")), generation);
         assert!(engine.inner.session.lock().is_none());
@@ -990,18 +1271,29 @@ pub(super) mod tests {
     fn test_mode_key_reaches_server() {
         let mut config = stream_config();
         let (port, rx) = fake_server();
-        let twitch = config.destinations.iter_mut().find(|d| d.platform == Platform::Twitch).unwrap();
+        let twitch = config
+            .destinations
+            .iter_mut()
+            .find(|d| d.platform == Platform::Twitch)
+            .unwrap();
         twitch.server = format!("rtmp://127.0.0.1:{port}/app");
         twitch.key = "live_test".into();
         twitch.enabled = true;
         twitch.bandwidth_test = true;
-        for d in config.destinations.iter_mut().filter(|d| d.platform != Platform::Twitch) {
+        for d in config
+            .destinations
+            .iter_mut()
+            .filter(|d| d.platform != Platform::Twitch)
+        {
             d.enabled = false;
         }
         let (engine, _preview) = Engine::new(&config);
         engine.start_stream(&config).unwrap();
         let publish = rx.recv_timeout(Duration::from_secs(10)).expect("publish");
-        assert_eq!(String::from_utf8(publish.payload).unwrap(), "live_test?bandwidthtest=true");
+        assert_eq!(
+            String::from_utf8(publish.payload).unwrap(),
+            "live_test?bandwidthtest=true"
+        );
         engine.stop_stream();
         engine.shutdown();
     }

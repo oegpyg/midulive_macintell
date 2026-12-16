@@ -63,7 +63,10 @@ pub(crate) struct GpuSampler {
 impl GpuSampler {
     pub fn sample(&mut self, renderer: &Renderer) -> GpuStats {
         let now = Instant::now();
-        if !self.last.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(900)) {
+        if !self
+            .last
+            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(900))
+        {
             self.last = Some(now);
             let registry_id = match renderer {
                 Renderer::Metal { registry_id, .. } => Some(*registry_id),
@@ -160,7 +163,10 @@ pub fn diagnose(
             action: None,
         });
     }
-    for e in encoders.iter().filter(|e| e.kind != EncoderKind::H264Software && e.hardware == Some(false)) {
+    for e in encoders
+        .iter()
+        .filter(|e| e.kind != EncoderKind::H264Software && e.hardware == Some(false))
+    {
         out.push(Finding {
             level: Level::Bad,
             title: trf!(
@@ -285,7 +291,10 @@ mod tests {
 
     fn metal() -> GpuStats {
         GpuStats {
-            renderer: Renderer::Metal { name: "Apple M3".into(), registry_id: 1 },
+            renderer: Renderer::Metal {
+                name: "Apple M3".into(),
+                registry_id: 1,
+            },
             utilization: Some(30.),
             utilization_avg: Some(30.),
             ..GpuStats::default()
@@ -294,14 +303,24 @@ mod tests {
 
     #[test]
     fn todo_en_gpu_es_verde() {
-        let enc = [EncoderStatus { canvas: Canvas::Main, kind: EncoderKind::H264Hardware, hardware: Some(true), detail: None }];
+        let enc = [EncoderStatus {
+            canvas: Canvas::Main,
+            kind: EncoderKind::H264Hardware,
+            hardware: Some(true),
+            detail: None,
+        }];
         assert!(diagnose(&metal(), &enc, EncoderKind::H264Hardware, 0).is_empty());
         assert_eq!(level(&[]), Level::Ok);
     }
 
     #[test]
     fn codificador_que_cae_a_cpu_es_rojo() {
-        let enc = [EncoderStatus { canvas: Canvas::Main, kind: EncoderKind::HevcHardware, hardware: Some(false), detail: None }];
+        let enc = [EncoderStatus {
+            canvas: Canvas::Main,
+            kind: EncoderKind::HevcHardware,
+            hardware: Some(false),
+            detail: None,
+        }];
         let f = diagnose(&metal(), &enc, EncoderKind::HevcHardware, 0);
         assert_eq!(level(&f), Level::Bad);
         assert!(f[0].title.contains("CPU"));
@@ -312,7 +331,12 @@ mod tests {
         let f = diagnose(&metal(), &[], EncoderKind::H264Software, 0);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].action, Some(Fix::UseHardwareEncoder));
-        let enc = [EncoderStatus { canvas: Canvas::Main, kind: EncoderKind::H264Software, hardware: Some(false), detail: None }];
+        let enc = [EncoderStatus {
+            canvas: Canvas::Main,
+            kind: EncoderKind::H264Software,
+            hardware: Some(false),
+            detail: None,
+        }];
         let f = diagnose(&metal(), &enc, EncoderKind::H264Software, 0);
         assert_eq!(f.len(), 1, "el software elegido no es una caída a CPU");
         assert_eq!(level(&f), Level::Warn);

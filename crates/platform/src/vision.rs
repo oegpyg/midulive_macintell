@@ -2,13 +2,13 @@
 
 use crate::cv::PixelBuffer;
 use objc2::AnyThread;
-use objc2_core_foundation::Type;
 use objc2::rc::Retained;
+use objc2_core_foundation::Type;
 use objc2_core_video::{CVPixelBuffer, kCVPixelFormatType_OneComponent8};
 use objc2_foundation::{NSArray, NSError};
 use objc2_vision::{
-    VNGeneratePersonSegmentationRequest, VNGeneratePersonSegmentationRequestQualityLevel, VNRequest,
-    VNSequenceRequestHandler,
+    VNGeneratePersonSegmentationRequest, VNGeneratePersonSegmentationRequestQualityLevel,
+    VNRequest, VNSequenceRequestHandler,
 };
 
 /// Segmentador de personas para una secuencia de frames (un solo hilo: no es `Send`).
@@ -34,7 +34,11 @@ impl PersonSegmenter {
                 request.setOutputPixelFormat(kCVPixelFormatType_OneComponent8);
                 let as_request: &VNRequest = &request;
                 let requests = NSArray::from_slice(&[as_request]);
-                Self { handler, request, requests }
+                Self {
+                    handler,
+                    request,
+                    requests,
+                }
             }
         })
     }
@@ -45,7 +49,8 @@ impl PersonSegmenter {
             // SAFETY: el buffer es válido mientras dura la llamada; petición y
             // manejador sólo se usan en este hilo.
             unsafe {
-                self.handler.performRequests_onCVPixelBuffer_error(&self.requests, frame)?;
+                self.handler
+                    .performRequests_onCVPixelBuffer_error(&self.requests, frame)?;
                 Ok(self
                     .request
                     .results()

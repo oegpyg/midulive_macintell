@@ -5,14 +5,18 @@ pub use platform::cv::{BufferPool, ColorMatrix, PixelBuffer};
 
 /// Rejilla común de presentación. Calcula cada límite desde el origen para que
 /// 60 fotogramas duren exactamente un segundo, también tras horas de emisión.
-pub fn video_ticks(at: std::time::Instant, fps: u32) -> (u64, std::time::Instant, std::time::Instant) {
+pub fn video_ticks(
+    at: std::time::Instant,
+    fps: u32,
+) -> (u64, std::time::Instant, std::time::Instant) {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
     static ORIGIN: OnceLock<Instant> = OnceLock::new();
     let origin = *ORIGIN.get_or_init(|| at);
     let fps = u128::from(fps.max(1));
     let index = at.saturating_duration_since(origin).as_nanos() * fps / 1_000_000_000;
-    let boundary = |i: u128| origin + Duration::from_nanos((i * 1_000_000_000).div_ceil(fps) as u64);
+    let boundary =
+        |i: u128| origin + Duration::from_nanos((i * 1_000_000_000).div_ceil(fps) as u64);
     (index as u64, boundary(index), boundary(index + 1))
 }
 
@@ -51,8 +55,12 @@ pub fn is_black(frame: &PixelBuffer) -> bool {
     if !planar && frame.pixel_format() != kCVPixelFormatType_32BGRA {
         return false;
     }
-    let Some(lock) = frame.lock_read() else { return false };
-    let Some(plane) = lock.plane(0) else { return false };
+    let Some(lock) = frame.lock_read() else {
+        return false;
+    };
+    let Some(plane) = lock.plane(0) else {
+        return false;
+    };
     let bytes_per_pixel = if planar { 1 } else { 4 };
     for gy in 0..27 {
         let y = (gy * 2 + 1) * h / 54;
@@ -62,7 +70,10 @@ pub fn is_black(frame: &PixelBuffer) -> bool {
             let value = if planar {
                 plane.data.get(at).copied()
             } else {
-                plane.data.get(at..at + 3).map(|px| px[0].max(px[1]).max(px[2]))
+                plane
+                    .data
+                    .get(at..at + 3)
+                    .map(|px| px[0].max(px[1]).max(px[2]))
             };
             let Some(value) = value else { return false };
             // Negro en rango vídeo es 16; se deja margen para el ruido.

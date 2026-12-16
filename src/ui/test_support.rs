@@ -3,8 +3,8 @@
 use super::main_view::Shell;
 use crate::config::{Config, Destination, Platform};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, Size, TestAppContext, Window, WindowBounds,
-    WindowOptions, point, px,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, Size, TestAppContext, Window,
+    WindowBounds, WindowOptions, point, px,
 };
 
 /// Fuerza layout, prepaint y paint de un frame completo (detecta pánicos de render).
@@ -37,17 +37,30 @@ pub fn test_config(tag: &str) -> Config {
 
 /// Abre la ventana principal, de `size` y en el origen si se indica. No pinta
 /// ningún frame: hay pruebas que preparan el estado antes del primero.
-pub fn open_shell(cx: &mut TestAppContext, config: Config, size: Option<Size<Pixels>>) -> (AnyWindowHandle, Entity<Shell>) {
+pub fn open_shell(
+    cx: &mut TestAppContext,
+    config: Config,
+    size: Option<Size<Pixels>>,
+) -> (AnyWindowHandle, Entity<Shell>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
     });
     let options = WindowOptions {
-        window_bounds: size.map(|size| WindowBounds::Windowed(Bounds { origin: point(px(0.), px(0.)), size })),
+        window_bounds: size.map(|size| {
+            WindowBounds::Windowed(Bounds {
+                origin: point(px(0.), px(0.)),
+                size,
+            })
+        }),
         ..WindowOptions::default()
     };
-    cx.update(|cx| gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(config, window, cx))))
-        .expect("open window")
+    cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| Shell::new(config, window, cx))
+        })
+    })
+    .expect("open window")
 }
 
 /// Destino RTMP local que no responde: basta para que la emisión arranque.

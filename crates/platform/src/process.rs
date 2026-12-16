@@ -26,8 +26,10 @@ pub fn spawn_detached(name: &str, work: impl FnOnce() + Send + 'static) {
         log::error!("No se pudo crear el hilo {name}: {e}; se ejecuta en la cola global");
         let work = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(work) = work {
-            DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(DispatchQoS::Utility))
-                .exec_async(move || crate::from_system(work));
+            DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
+                DispatchQoS::Utility,
+            ))
+            .exec_async(move || crate::from_system(work));
         }
     }
 }
@@ -73,7 +75,11 @@ pub fn phys_footprint() -> Option<u64> {
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
     // SAFETY: `info` tiene el tamaño de rusage_info_v2, el formato pedido.
     let rc = unsafe {
-        libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V2, info.as_mut_ptr().cast::<libc::rusage_info_t>())
+        libc::proc_pid_rusage(
+            libc::getpid(),
+            libc::RUSAGE_INFO_V2,
+            info.as_mut_ptr().cast::<libc::rusage_info_t>(),
+        )
     };
     // SAFETY: estructura de enteros: inicializada a cero y rellenada por el sistema.
     (rc == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
@@ -96,7 +102,11 @@ pub fn sysctl_string(name: &str) -> Option<String> {
     let size = sysctl_raw(name, None)?;
     let mut buf = vec![0u8; size];
     let size = sysctl_raw(name, Some(&mut buf))?;
-    buf.truncate(buf.iter().position(|&b| b == 0).unwrap_or(size.min(buf.len())));
+    buf.truncate(
+        buf.iter()
+            .position(|&b| b == 0)
+            .unwrap_or(size.min(buf.len())),
+    );
     String::from_utf8(buf).ok()
 }
 
@@ -112,7 +122,9 @@ pub fn sysctl_u64(name: &str) -> Option<u64> {
 
 /// Si sigue en marcha el proceso `pid` (también si es de otro usuario).
 pub fn is_alive(pid: u32) -> bool {
-    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
     if pid <= 0 {
         return false;
     }
@@ -127,13 +139,17 @@ pub struct Activity(Retained<ProtocolObject<dyn NSObjectProtocol>>);
 
 impl Activity {
     pub fn begin(options: NSActivityOptions, reason: &NSString) -> Self {
-        objc2::rc::autoreleasepool(|_| Self(NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, reason)))
+        objc2::rc::autoreleasepool(|_| {
+            Self(NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, reason))
+        })
     }
 }
 
 impl Drop for Activity {
     fn drop(&mut self) {
         // SAFETY: es el token que devolvió beginActivityWithOptions:reason:, y se termina una vez.
-        objc2::rc::autoreleasepool(|_| unsafe { NSProcessInfo::processInfo().endActivity(&self.0) });
+        objc2::rc::autoreleasepool(|_| unsafe {
+            NSProcessInfo::processInfo().endActivity(&self.0)
+        });
     }
 }

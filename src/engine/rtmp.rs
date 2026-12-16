@@ -3,8 +3,8 @@
 use super::flv::{Amf, MediaPacket, PacketKind, amf_decode_all};
 use crate::i18n::tr;
 use anyhow::{Context, Result, anyhow, bail};
-use std::collections::HashMap;
 use bytes::Bytes;
+use std::collections::HashMap;
 use std::io::{self, IoSlice, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Arc, OnceLock};
@@ -38,23 +38,43 @@ pub fn parse_url(server: &str) -> Result<RtmpUrl> {
     } else if let Some(rest) = server.strip_prefix("rtmp://") {
         (false, rest)
     } else {
-        bail!("{}", tr("La URL debe empezar por rtmp:// o rtmps://", "The URL must start with rtmp:// or rtmps://"));
+        bail!(
+            "{}",
+            tr(
+                "La URL debe empezar por rtmp:// o rtmps://",
+                "The URL must start with rtmp:// or rtmps://"
+            )
+        );
     };
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     if authority.is_empty() {
-        bail!("{}", tr("Falta el servidor en la URL", "The URL is missing the server"));
+        bail!(
+            "{}",
+            tr(
+                "Falta el servidor en la URL",
+                "The URL is missing the server"
+            )
+        );
     }
     let default_port = if tls { 443 } else { 1935 };
     let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
-            (host.to_string(), port.parse::<u16>().context(tr("Puerto inválido", "Invalid port"))?)
-        }
+        Some((host, port)) if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => (
+            host.to_string(),
+            port.parse::<u16>()
+                .context(tr("Puerto inválido", "Invalid port"))?,
+        ),
         _ => (authority.to_string(), default_port),
     };
     let app = path.trim_matches('/').to_string();
     let scheme = if tls { "rtmps" } else { "rtmp" };
     let tc_url = format!("{scheme}://{host}:{port}/{app}");
-    Ok(RtmpUrl { tls, host, port, app, tc_url })
+    Ok(RtmpUrl {
+        tls,
+        host,
+        port,
+        app,
+        tc_url,
+    })
 }
 
 enum Transport {
@@ -113,7 +133,10 @@ fn write_all_vectored(w: &mut impl Write, mut bufs: &mut [IoSlice<'_>]) -> io::R
         if retried && std::time::Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                tr("tiempo de espera agotado al enviar", "timed out while sending"),
+                tr(
+                    "tiempo de espera agotado al enviar",
+                    "timed out while sending",
+                ),
             ));
         }
         retried = true;
@@ -121,7 +144,10 @@ fn write_all_vectored(w: &mut impl Write, mut bufs: &mut [IoSlice<'_>]) -> io::R
             Ok(0) => {
                 return Err(io::Error::new(
                     io::ErrorKind::WriteZero,
-                    tr("no se pudo escribir el mensaje entero", "could not write the whole message"),
+                    tr(
+                        "no se pudo escribir el mensaje entero",
+                        "could not write the whole message",
+                    ),
                 ));
             }
             Ok(n) => IoSlice::advance_slices(&mut bufs, n),
@@ -139,7 +165,9 @@ pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
             let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
             Arc::new(
-                rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth(),
+                rustls::ClientConfig::builder()
+                    .with_root_certificates(roots)
+                    .with_no_client_auth(),
             )
         })
         .clone()
@@ -174,7 +202,11 @@ pub struct ChunkReader {
 
 impl Default for ChunkReader {
     fn default() -> Self {
-        Self { inbuf: Vec::new(), chunk_size: 128, states: HashMap::new() }
+        Self {
+            inbuf: Vec::new(),
+            chunk_size: 128,
+            states: HashMap::new(),
+        }
     }
 }
 
@@ -203,7 +235,9 @@ impl ChunkReader {
     /// Devuelve bytes consumidos y, si el mensaje quedó completo, el mensaje.
     #[allow(clippy::type_complexity)]
     fn parse_chunk(&mut self, data: &[u8]) -> io::Result<Option<(usize, Option<Message>)>> {
-        let Some(&first) = data.first() else { return Ok(None) };
+        let Some(&first) = data.first() else {
+            return Ok(None);
+        };
         let fmt = first >> 6;
         let (csid, mut pos) = match first & 0x3F {
             0 => {
@@ -229,7 +263,10 @@ impl ChunkReader {
 
         let prev = self.states.get(&csid);
         if prev.is_none() && self.states.len() >= 64 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, tr("demasiados canales RTMP", "too many RTMP channels")));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                tr("demasiados canales RTMP", "too many RTMP channels"),
+            ));
         }
         let mut ts_field = prev.map(|s| s.ts_field).unwrap_or(0);
         let mut length = prev.map(|s| s.length).unwrap_or(0);
@@ -258,7 +295,10 @@ impl ChunkReader {
             pos += 4;
         }
         if length > 4 * 1024 * 1024 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, tr("mensaje RTMP demasiado grande", "RTMP message too large")));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                tr("mensaje RTMP demasiado grande", "RTMP message too large"),
+            ));
         }
         let timestamp = match fmt {
             0 => ts_value,
@@ -285,7 +325,15 @@ impl ChunkReader {
         state.buf.extend_from_slice(payload);
         if state.buf.len() >= length {
             let payload = std::mem::take(&mut state.buf);
-            Ok(Some((pos, Some(Message { type_id, stream_id, timestamp, payload }))))
+            Ok(Some((
+                pos,
+                Some(Message {
+                    type_id,
+                    stream_id,
+                    timestamp,
+                    payload,
+                }),
+            )))
         } else {
             Ok(Some((pos, None)))
         }
@@ -293,7 +341,14 @@ impl ChunkReader {
 }
 
 /// Cabecera de chunk tipo 0 (la del primer chunk de cada mensaje).
-fn message_header(out: &mut Vec<u8>, csid: u8, type_id: u8, stream_id: u32, timestamp: u32, len: usize) {
+fn message_header(
+    out: &mut Vec<u8>,
+    csid: u8,
+    type_id: u8,
+    stream_id: u32,
+    timestamp: u32,
+    len: usize,
+) {
     let extended = timestamp >= 0xFF_FFFF;
     let ts_field = if extended { 0xFF_FFFF } else { timestamp };
     out.push(csid & 0x3F);
@@ -370,8 +425,18 @@ impl Outgoing {
     }
 
     /// Añade un mensaje con la misma forma que `write_chunks`.
-    fn push_message(&mut self, csid: u8, type_id: u8, stream_id: u32, timestamp: u32, payload: &Bytes, chunk_size: usize) {
-        self.push_header(|out| message_header(out, csid, type_id, stream_id, timestamp, payload.len()));
+    fn push_message(
+        &mut self,
+        csid: u8,
+        type_id: u8,
+        stream_id: u32,
+        timestamp: u32,
+        payload: &Bytes,
+        chunk_size: usize,
+    ) {
+        self.push_header(|out| {
+            message_header(out, csid, type_id, stream_id, timestamp, payload.len())
+        });
         if payload.is_empty() {
             return;
         }
@@ -429,7 +494,10 @@ impl RtmpClient {
         let url = parse_url(server)?;
         let key = key.trim();
         if key.is_empty() {
-            bail!("{}", tr("Falta la clave de emisión", "The stream key is missing"));
+            bail!(
+                "{}",
+                tr("Falta la clave de emisión", "The stream key is missing")
+            );
         }
         let addrs: Vec<_> = (url.host.as_str(), url.port)
             .to_socket_addrs()
@@ -437,7 +505,11 @@ impl RtmpClient {
             .collect();
         let mut sock = None;
         let mut last_err = None;
-        let per_addr = if addrs.len() > 1 { Duration::from_secs(4) } else { IO_TIMEOUT };
+        let per_addr = if addrs.len() > 1 {
+            Duration::from_secs(4)
+        } else {
+            IO_TIMEOUT
+        };
         let connect_deadline = std::time::Instant::now() + WRITE_DEADLINE;
         for addr in addrs {
             let left = connect_deadline.saturating_duration_since(std::time::Instant::now());
@@ -460,7 +532,11 @@ impl RtmpClient {
                     "Could not connect to {}:{} ({})",
                     url.host,
                     url.port,
-                    last_err.map(|e| e.to_string()).unwrap_or_else(|| tr("sin direcciones", "no addresses").into())
+                    last_err.map(|e| e.to_string()).unwrap_or_else(|| tr(
+                        "sin direcciones",
+                        "no addresses"
+                    )
+                    .into())
                 )
             )
         })?;
@@ -469,8 +545,15 @@ impl RtmpClient {
         sock.set_write_timeout(Some(IO_TIMEOUT))?;
 
         let io = if url.tls {
-            let name = rustls::pki_types::ServerName::try_from(url.host.clone())
-                .map_err(|_| anyhow!("{}", tr("Nombre de servidor inválido para TLS", "Invalid server name for TLS")))?;
+            let name = rustls::pki_types::ServerName::try_from(url.host.clone()).map_err(|_| {
+                anyhow!(
+                    "{}",
+                    tr(
+                        "Nombre de servidor inválido para TLS",
+                        "Invalid server name for TLS"
+                    )
+                )
+            })?;
             let conn = rustls::ClientConnection::new(tls_config(), name)?;
             Transport::Tls(Box::new(rustls::StreamOwned::new(conn, sock)))
         } else {
@@ -488,31 +571,83 @@ impl RtmpClient {
             bytes_acked: 0,
             bytes_sent: 0,
         };
-        client.handshake().context(tr("Fallo en el handshake RTMP", "RTMP handshake failed"))?;
+        client
+            .handshake()
+            .context(tr("Fallo en el handshake RTMP", "RTMP handshake failed"))?;
         client.send_raw(2, 1, 0, 0, &(OUT_CHUNK_SIZE as u32).to_be_bytes())?;
 
         let mut props = vec![
             ("app".to_string(), Amf::str(&url.app)),
             ("type".to_string(), Amf::str("nonprivate")),
-            ("flashVer".to_string(), Amf::str("FMLE/3.0 (compatible; Midulive)")),
+            (
+                "flashVer".to_string(),
+                Amf::str("FMLE/3.0 (compatible; Midulive)"),
+            ),
             ("tcUrl".to_string(), Amf::str(&url.tc_url)),
         ];
         if hevc {
-            props.push(("fourCcList".to_string(), Amf::StrictArray(vec![Amf::str("hvc1")])));
+            props.push((
+                "fourCcList".to_string(),
+                Amf::StrictArray(vec![Amf::str("hvc1")]),
+            ));
         }
-        client.send_command(0, &[Amf::str("connect"), Amf::Number(CONNECT_TXN), Amf::Object(props)])?;
-        client.wait_result(CONNECT_TXN).context(tr("El servidor rechazó la conexión", "The server rejected the connection"))?;
+        client.send_command(
+            0,
+            &[
+                Amf::str("connect"),
+                Amf::Number(CONNECT_TXN),
+                Amf::Object(props),
+            ],
+        )?;
+        client.wait_result(CONNECT_TXN).context(tr(
+            "El servidor rechazó la conexión",
+            "The server rejected the connection",
+        ))?;
 
         let key_amf = Amf::str(key);
-        client.send_command(0, &[Amf::str("releaseStream"), Amf::Number(RELEASE_STREAM_TXN), Amf::Null, key_amf.clone()])?;
-        client.send_command(0, &[Amf::str("FCPublish"), Amf::Number(FC_PUBLISH_TXN), Amf::Null, key_amf.clone()])?;
-        client.send_command(0, &[Amf::str("createStream"), Amf::Number(CREATE_STREAM_TXN), Amf::Null])?;
-        let result =
-            client.wait_result(CREATE_STREAM_TXN).context(tr("No se pudo crear el stream", "Could not create the stream"))?;
+        client.send_command(
+            0,
+            &[
+                Amf::str("releaseStream"),
+                Amf::Number(RELEASE_STREAM_TXN),
+                Amf::Null,
+                key_amf.clone(),
+            ],
+        )?;
+        client.send_command(
+            0,
+            &[
+                Amf::str("FCPublish"),
+                Amf::Number(FC_PUBLISH_TXN),
+                Amf::Null,
+                key_amf.clone(),
+            ],
+        )?;
+        client.send_command(
+            0,
+            &[
+                Amf::str("createStream"),
+                Amf::Number(CREATE_STREAM_TXN),
+                Amf::Null,
+            ],
+        )?;
+        let result = client.wait_result(CREATE_STREAM_TXN).context(tr(
+            "No se pudo crear el stream",
+            "Could not create the stream",
+        ))?;
         client.stream_id = result.get(3).and_then(Amf::as_f64).unwrap_or(1.0) as u32;
 
         let sid = client.stream_id;
-        client.send_command(sid, &[Amf::str("publish"), Amf::Number(PUBLISH_TXN), Amf::Null, key_amf, Amf::str("live")])?;
+        client.send_command(
+            sid,
+            &[
+                Amf::str("publish"),
+                Amf::Number(PUBLISH_TXN),
+                Amf::Null,
+                key_amf,
+                Amf::str("live"),
+            ],
+        )?;
         client.wait_publish_start().context(tr(
             "El servidor rechazó la publicación (¿clave incorrecta?)",
             "The server rejected publishing (wrong key?)",
@@ -540,7 +675,14 @@ impl RtmpClient {
         let mut s0s1s2 = vec![0u8; 1 + 1536 + 1536];
         self.io.read_exact(&mut s0s1s2)?;
         if s0s1s2[0] != 3 {
-            bail!("{}", trf!("Versión RTMP no soportada: {}", "Unsupported RTMP version: {}", s0s1s2[0]));
+            bail!(
+                "{}",
+                trf!(
+                    "Versión RTMP no soportada: {}",
+                    "Unsupported RTMP version: {}",
+                    s0s1s2[0]
+                )
+            );
         }
         self.io.write_all(&s0s1s2[1..1537])?;
         self.io.flush()?;
@@ -548,9 +690,17 @@ impl RtmpClient {
     }
 
     /// Envía un mensaje de control o un comando (detrás de lo que hubiera en cola).
-    fn send_raw(&mut self, csid: u8, type_id: u8, stream_id: u32, ts: u32, payload: &[u8]) -> io::Result<usize> {
+    fn send_raw(
+        &mut self,
+        csid: u8,
+        type_id: u8,
+        stream_id: u32,
+        ts: u32,
+        payload: &[u8],
+    ) -> io::Result<usize> {
         let payload = Bytes::copy_from_slice(payload);
-        self.outgoing.push_message(csid, type_id, stream_id, ts, &payload, OUT_CHUNK_SIZE);
+        self.outgoing
+            .push_message(csid, type_id, stream_id, ts, &payload, OUT_CHUNK_SIZE);
         self.flush_pending()
     }
 
@@ -580,21 +730,51 @@ impl RtmpClient {
             PacketKind::Video => 6,
             PacketKind::Script => 5,
         };
-        self.outgoing.push_message(csid, pkt.kind.tag_type(), self.stream_id, pkt.ts_ms, &pkt.data, OUT_CHUNK_SIZE);
+        self.outgoing.push_message(
+            csid,
+            pkt.kind.tag_type(),
+            self.stream_id,
+            pkt.ts_ms,
+            &pkt.data,
+            OUT_CHUNK_SIZE,
+        );
         self.outgoing.len
     }
 
     fn read_messages_blocking(&mut self) -> Result<Vec<Message>> {
         let mut buf = [0u8; 4096];
         let n = match self.io.read(&mut buf) {
-            Ok(0) => bail!("{}", tr("El servidor cerró la conexión", "The server closed the connection")),
+            Ok(0) => bail!(
+                "{}",
+                tr(
+                    "El servidor cerró la conexión",
+                    "The server closed the connection"
+                )
+            ),
             Ok(n) => n,
             // Mensajes claros para los dos casos habituales de clave o servidor incorrectos.
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                bail!("{}", tr("El servidor cerró la conexión", "The server closed the connection"))
+                bail!(
+                    "{}",
+                    tr(
+                        "El servidor cerró la conexión",
+                        "The server closed the connection"
+                    )
+                )
             }
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
-                bail!("{}", tr("El servidor no respondió a tiempo", "The server did not respond in time"))
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                bail!(
+                    "{}",
+                    tr(
+                        "El servidor no respondió a tiempo",
+                        "The server did not respond in time"
+                    )
+                )
             }
             Err(e) => return Err(e.into()),
         };
@@ -656,14 +836,23 @@ impl RtmpClient {
         let deadline = std::time::Instant::now() + IO_TIMEOUT * 2;
         loop {
             if std::time::Instant::now() >= deadline {
-                bail!("{}", tr("El servidor no respondió a tiempo", "The server did not respond in time"));
+                bail!(
+                    "{}",
+                    tr(
+                        "El servidor no respondió a tiempo",
+                        "The server did not respond in time"
+                    )
+                );
             }
             let mut found = None;
             for msg in self.read_messages_blocking()? {
                 if let Some(cmd) = self.handle_control(&msg)? {
                     let matched = matches(&cmd)?;
                     if is_legacy_call_error(&cmd) {
-                        log::warn!("RTMP: error en releaseStream/FCPublish ignorado ({})", describe_status(&cmd));
+                        log::warn!(
+                            "RTMP: error en releaseStream/FCPublish ignorado ({})",
+                            describe_status(&cmd)
+                        );
                         continue;
                     }
                     check_fatal_status(&cmd)?;
@@ -691,7 +880,13 @@ impl RtmpClient {
         for _ in 0..CONTROL_READS_PER_POLL {
             match self.io.read(&mut buf) {
                 Ok(0) => {
-                    result = Err(anyhow!("{}", tr("El servidor cerró la conexión", "The server closed the connection")));
+                    result = Err(anyhow!(
+                        "{}",
+                        tr(
+                            "El servidor cerró la conexión",
+                            "The server closed the connection"
+                        )
+                    ));
                     break;
                 }
                 Ok(n) => {
@@ -707,7 +902,13 @@ impl RtmpClient {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                    result = Err(anyhow!("{}", tr("El servidor cerró la conexión", "The server closed the connection")));
+                    result = Err(anyhow!(
+                        "{}",
+                        tr(
+                            "El servidor cerró la conexión",
+                            "The server closed the connection"
+                        )
+                    ));
                     break;
                 }
                 Err(e) => {
@@ -722,7 +923,9 @@ impl RtmpClient {
         for msg in &pending {
             match msg.type_id {
                 20 => check_fatal_status(&amf_decode_all(&msg.payload))?,
-                17 if !msg.payload.is_empty() => check_fatal_status(&amf_decode_all(&msg.payload[1..]))?,
+                17 if !msg.payload.is_empty() => {
+                    check_fatal_status(&amf_decode_all(&msg.payload[1..]))?
+                }
                 _ => {}
             }
         }
@@ -740,12 +943,28 @@ impl RtmpClient {
     pub fn close(mut self) {
         let key = Amf::str(&self.key);
         let sid = self.stream_id;
-        let _ = self.io.socket().set_write_timeout(Some(Duration::from_secs(2)));
+        let _ = self
+            .io
+            .socket()
+            .set_write_timeout(Some(Duration::from_secs(2)));
         let sent = self
             .flush_pending()
-            .and_then(|_| self.send_command(sid, &[Amf::str("FCUnpublish"), Amf::Number(6.0), Amf::Null, key]))
             .and_then(|_| {
-                self.send_command(sid, &[Amf::str("deleteStream"), Amf::Number(7.0), Amf::Null, Amf::Number(sid as f64)])
+                self.send_command(
+                    sid,
+                    &[Amf::str("FCUnpublish"), Amf::Number(6.0), Amf::Null, key],
+                )
+            })
+            .and_then(|_| {
+                self.send_command(
+                    sid,
+                    &[
+                        Amf::str("deleteStream"),
+                        Amf::Number(7.0),
+                        Amf::Null,
+                        Amf::Number(sid as f64),
+                    ],
+                )
             });
         if sent.is_err() {
             return;
@@ -784,7 +1003,9 @@ fn status_info(cmd: &[Amf]) -> Option<&Amf> {
     if name != "onStatus" && name != "_error" {
         return None;
     }
-    cmd.iter().skip(2).find(|v| matches!(v, Amf::Object(_) | Amf::EcmaArray(_)))
+    cmd.iter()
+        .skip(2)
+        .find(|v| matches!(v, Amf::Object(_) | Amf::EcmaArray(_)))
 }
 
 fn status_code(cmd: &[Amf]) -> Option<&str> {
@@ -793,9 +1014,19 @@ fn status_code(cmd: &[Amf]) -> Option<&str> {
 
 fn describe_status(cmd: &[Amf]) -> String {
     let info = status_info(cmd);
-    let code = info.and_then(|i| i.get("code")).and_then(Amf::as_str).unwrap_or("error");
-    let desc = info.and_then(|i| i.get("description")).and_then(Amf::as_str).unwrap_or("");
-    if desc.is_empty() { code.to_string() } else { format!("{code}: {desc}") }
+    let code = info
+        .and_then(|i| i.get("code"))
+        .and_then(Amf::as_str)
+        .unwrap_or("error");
+    let desc = info
+        .and_then(|i| i.get("description"))
+        .and_then(Amf::as_str)
+        .unwrap_or("");
+    if desc.is_empty() {
+        code.to_string()
+    } else {
+        format!("{code}: {desc}")
+    }
 }
 
 /// `_error` en respuesta a releaseStream o FCPublish: son comandos heredados de
@@ -803,21 +1034,39 @@ fn describe_status(cmd: &[Amf]) -> String {
 /// para publicar; lo que cuenta es la respuesta a createStream y publish.
 fn is_legacy_call_error(cmd: &[Amf]) -> bool {
     cmd.first().and_then(Amf::as_str) == Some("_error")
-        && cmd.get(1).and_then(Amf::as_f64).is_some_and(|txn| txn == RELEASE_STREAM_TXN || txn == FC_PUBLISH_TXN)
+        && cmd
+            .get(1)
+            .and_then(Amf::as_f64)
+            .is_some_and(|txn| txn == RELEASE_STREAM_TXN || txn == FC_PUBLISH_TXN)
 }
 
 fn check_fatal_status(cmd: &[Amf]) -> Result<()> {
     let name = cmd.first().and_then(Amf::as_str).unwrap_or("");
     if name == "close" {
-        bail!("{}", tr("El servidor cerró el stream", "The server closed the stream"));
+        bail!(
+            "{}",
+            tr(
+                "El servidor cerró el stream",
+                "The server closed the stream"
+            )
+        );
     }
-    let Some(info) = status_info(cmd) else { return Ok(()) };
+    let Some(info) = status_info(cmd) else {
+        return Ok(());
+    };
     let level = info.get("level").and_then(Amf::as_str).unwrap_or("");
     let code = info.get("code").and_then(Amf::as_str).unwrap_or("");
     let fatal = level == "error"
-        || ["BadName", "Failed", "Rejected", "Denied", "Closed", "InvalidApp"]
-            .iter()
-            .any(|needle| code.contains(needle));
+        || [
+            "BadName",
+            "Failed",
+            "Rejected",
+            "Denied",
+            "Closed",
+            "InvalidApp",
+        ]
+        .iter()
+        .any(|needle| code.contains(needle));
     if fatal {
         bail!("{}", describe_status(cmd));
     }
@@ -834,10 +1083,19 @@ mod tests {
         let peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (socket, _) = listener.accept().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         let client = RtmpClient {
-            io: Transport::Plain(socket), reader: ChunkReader::default(), outgoing: Outgoing::default(),
-            stream_id: 1, key: String::new(), window: u32::MAX, bytes_in: 0, bytes_acked: 0, bytes_sent: 0,
+            io: Transport::Plain(socket),
+            reader: ChunkReader::default(),
+            outgoing: Outgoing::default(),
+            stream_id: 1,
+            key: String::new(),
+            window: u32::MAX,
+            bytes_in: 0,
+            bytes_acked: 0,
+            bytes_sent: 0,
         };
         (client, peer)
     }
@@ -884,12 +1142,30 @@ mod tests {
         let mut expected = Vec::new();
         let mut queue = Outgoing::default();
         for (csid, type_id, ts, payload) in &messages {
-            write_chunks(&mut expected, *csid, *type_id, 1, *ts, payload, OUT_CHUNK_SIZE);
-            queue.push_message(*csid, *type_id, 1, *ts, &Bytes::from(payload.clone()), OUT_CHUNK_SIZE);
+            write_chunks(
+                &mut expected,
+                *csid,
+                *type_id,
+                1,
+                *ts,
+                payload,
+                OUT_CHUNK_SIZE,
+            );
+            queue.push_message(
+                *csid,
+                *type_id,
+                1,
+                *ts,
+                &Bytes::from(payload.clone()),
+                OUT_CHUNK_SIZE,
+            );
         }
         assert_eq!(queue.len, expected.len());
         for max in [1, 7, 4097, usize::MAX] {
-            let mut out = Trickle { wire: Vec::new(), max };
+            let mut out = Trickle {
+                wire: Vec::new(),
+                max,
+            };
             queue.write_to(&mut out).unwrap();
             assert_eq!(out.wire, expected, "{max} bytes por escritura");
         }
@@ -931,7 +1207,15 @@ mod tests {
         client.wait_result(1.0).unwrap();
         let mut expected = Vec::new();
         write_chunks(&mut expected, 2, 4, 0, 0, &[0, 7, 1, 2, 3, 4], 128);
-        write_chunks(&mut expected, 2, 3, 0, 0, &(wire.len() as u32).to_be_bytes(), 128);
+        write_chunks(
+            &mut expected,
+            2,
+            3,
+            0,
+            0,
+            &(wire.len() as u32).to_be_bytes(),
+            128,
+        );
         let mut received = vec![0; expected.len()];
         peer.read_exact(&mut received).unwrap();
         assert_eq!(received, expected);
@@ -943,7 +1227,15 @@ mod tests {
         client.io.socket().peek(&mut [0]).unwrap();
         client.poll_incoming().unwrap();
         expected.clear();
-        write_chunks(&mut expected, 2, 3, 0, 0, &(wire.len() as u32 + 64).to_be_bytes(), 128);
+        write_chunks(
+            &mut expected,
+            2,
+            3,
+            0,
+            0,
+            &(wire.len() as u32 + 64).to_be_bytes(),
+            128,
+        );
         received.resize(expected.len(), 0);
         peer.read_exact(&mut received).unwrap();
         assert_eq!(received, expected);
@@ -959,13 +1251,23 @@ mod tests {
         ]);
         for txn in [RELEASE_STREAM_TXN, FC_PUBLISH_TXN] {
             let mut body = Vec::new();
-            for v in [Amf::str("_error"), Amf::Number(txn), Amf::Null, failed.clone()] {
+            for v in [
+                Amf::str("_error"),
+                Amf::Number(txn),
+                Amf::Null,
+                failed.clone(),
+            ] {
                 v.encode(&mut body);
             }
             write_chunks(&mut wire, 3, 20, 0, 0, &body, 128);
         }
         let mut body = Vec::new();
-        for v in [Amf::str("_result"), Amf::Number(CREATE_STREAM_TXN), Amf::Null, Amf::Number(1.0)] {
+        for v in [
+            Amf::str("_result"),
+            Amf::Number(CREATE_STREAM_TXN),
+            Amf::Null,
+            Amf::Number(1.0),
+        ] {
             v.encode(&mut body);
         }
         write_chunks(&mut wire, 3, 20, 0, 0, &body, 128);
@@ -982,7 +1284,12 @@ mod tests {
             ("level".to_string(), Amf::str("error")),
             ("code".to_string(), Amf::str("NetConnection.Call.Failed")),
         ]);
-        for v in [Amf::str("_error"), Amf::Number(PUBLISH_TXN), Amf::Null, failed] {
+        for v in [
+            Amf::str("_error"),
+            Amf::Number(PUBLISH_TXN),
+            Amf::Null,
+            failed,
+        ] {
             v.encode(&mut body);
         }
         let mut wire = Vec::new();
@@ -994,7 +1301,10 @@ mod tests {
     #[test]
     fn parses_urls() {
         let u = parse_url("rtmps://a.rtmps.youtube.com:443/live2").unwrap();
-        assert_eq!((u.tls, u.host.as_str(), u.port, u.app.as_str()), (true, "a.rtmps.youtube.com", 443, "live2"));
+        assert_eq!(
+            (u.tls, u.host.as_str(), u.port, u.app.as_str()),
+            (true, "a.rtmps.youtube.com", 443, "live2")
+        );
         let u = parse_url("rtmp://live.twitch.tv/app/").unwrap();
         assert_eq!((u.tls, u.port, u.app.as_str()), (false, 1935, "app"));
         assert_eq!(u.tc_url, "rtmp://live.twitch.tv:1935/app");
@@ -1008,7 +1318,15 @@ mod tests {
         let payload: Vec<u8> = (0..len).map(|i| (i * 7) as u8).collect();
         let mut wire = Vec::new();
         // El emisor anuncia su tamaño de chunk y luego envía el mensaje.
-        write_chunks(&mut wire, 2, 1, 0, 0, &(out_chunk as u32).to_be_bytes(), 128);
+        write_chunks(
+            &mut wire,
+            2,
+            1,
+            0,
+            0,
+            &(out_chunk as u32).to_be_bytes(),
+            128,
+        );
         write_chunks(&mut wire, 6, 9, 1, ts, &payload, out_chunk);
         let mut reader = ChunkReader::default();
         let mut got = Vec::new();
@@ -1016,7 +1334,15 @@ mod tests {
             got.extend(reader.feed(piece).unwrap());
         }
         assert_eq!(got.len(), 2);
-        assert_eq!(got[1], Message { type_id: 9, stream_id: 1, timestamp: ts, payload });
+        assert_eq!(
+            got[1],
+            Message {
+                type_id: 9,
+                stream_id: 1,
+                timestamp: ts,
+                payload
+            }
+        );
     }
 
     #[test]

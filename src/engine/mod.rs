@@ -43,28 +43,63 @@ pub fn start_capture(
     use devices::{AvCapture, ScreenCapture, ScreenTarget};
     match key {
         CaptureKey::Display { display, cursor } => {
-            let target = ScreenTarget::Display { display: display.clone(), cursor: *cursor };
-            Arc::new(ScreenCapture::start(target, Some(slot), None, video, Some(consuming.clone())))
+            let target = ScreenTarget::Display {
+                display: display.clone(),
+                cursor: *cursor,
+            };
+            Arc::new(ScreenCapture::start(
+                target,
+                Some(slot),
+                None,
+                video,
+                Some(consuming.clone()),
+            ))
         }
         CaptureKey::Window(id) => {
             let target = ScreenTarget::Window(*id);
-            Arc::new(ScreenCapture::start(target, Some(slot), None, video, Some(consuming.clone())))
+            Arc::new(ScreenCapture::start(
+                target,
+                Some(slot),
+                None,
+                video,
+                Some(consuming.clone()),
+            ))
         }
-        CaptureKey::Camera(device) => {
-            Arc::new(AvCapture::camera(device, slot, (video.height.min(video.width), video.fps), consuming.clone()))
-        }
-        CaptureKey::Video(path) => {
-            Arc::new(media::VideoPlayer::start(path, slot, control.unwrap_or_default(), consuming.clone(), video.fps))
-        }
-        CaptureKey::Browser(source) => Arc::new(browser::BrowserCapture::start(source, slot, consuming.clone())),
+        CaptureKey::Camera(device) => Arc::new(AvCapture::camera(
+            device,
+            slot,
+            (video.height.min(video.width), video.fps),
+            consuming.clone(),
+        )),
+        CaptureKey::Video(path) => Arc::new(media::VideoPlayer::start(
+            path,
+            slot,
+            control.unwrap_or_default(),
+            consuming.clone(),
+            video.fps,
+        )),
+        CaptureKey::Browser(source) => Arc::new(browser::BrowserCapture::start(
+            source,
+            slot,
+            consuming.clone(),
+        )),
     }
 }
 
-pub fn start_mic(device: Option<&str>, input: Arc<AudioInput>) -> Option<Arc<dyn Any + Send + Sync>> {
+pub fn start_mic(
+    device: Option<&str>,
+    input: Arc<AudioInput>,
+) -> Option<Arc<dyn Any + Send + Sync>> {
     Some(Arc::new(devices::AvCapture::microphone(device, input)))
 }
 
 pub fn start_system_audio(input: Arc<AudioInput>) -> Option<Arc<dyn Any + Send + Sync>> {
     let video = VideoSettings::default();
-    Some(Arc::new(devices::ScreenCapture::start(devices::ScreenTarget::SystemAudio, None, Some(input), &video, None)))
+    Some(Arc::new(devices::ScreenCapture::start(
+        devices::ScreenTarget::SystemAudio,
+        None,
+        Some(input),
+        &video,
+        None,
+    )))
 }

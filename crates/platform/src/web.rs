@@ -6,14 +6,18 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSImage, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSImage, NSWindow, NSWindowCollectionBehavior,
+    NSWindowSharingType, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGImage;
-use objc2_foundation::{NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, NSURLRequest, ns_string};
+use objc2_foundation::{
+    NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, NSURLRequest, ns_string,
+};
 use objc2_web_kit::{
-    WKAudiovisualMediaTypes, WKInactiveSchedulingPolicy, WKNavigationDelegate, WKSnapshotConfiguration, WKUserScript,
-    WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
+    WKAudiovisualMediaTypes, WKInactiveSchedulingPolicy, WKNavigationDelegate,
+    WKSnapshotConfiguration, WKUserScript, WKUserScriptInjectionTime, WKWebView,
+    WKWebViewConfiguration,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,8 +89,16 @@ impl WebPage {
         user_script: Option<&str>,
         on_snapshot: impl Fn(Option<Retained<CGImage>>) + 'static,
     ) -> Self {
-        let w = if w.is_finite() { w.clamp(1.0, 8192.0) } else { 1.0 };
-        let h = if h.is_finite() { h.clamp(1.0, 8192.0) } else { 1.0 };
+        let w = if w.is_finite() {
+            w.clamp(1.0, 8192.0)
+        } else {
+            1.0
+        };
+        let h = if h.is_finite() {
+            h.clamp(1.0, 8192.0)
+        } else {
+            1.0
+        };
         let rect = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h));
         autoreleasepool(|_| {
             // SAFETY: objetos de AppKit/WebKit creados y usados en el hilo principal
@@ -94,7 +106,9 @@ impl WebPage {
             unsafe {
                 let config = WKWebViewConfiguration::new(mtm);
                 // Fuera de pantalla WebKit pararía los temporizadores y las animaciones.
-                config.preferences().setInactiveSchedulingPolicy(WKInactiveSchedulingPolicy::None);
+                config
+                    .preferences()
+                    .setInactiveSchedulingPolicy(WKInactiveSchedulingPolicy::None);
                 config.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::None);
                 if let Some(source) = user_script {
                     let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
@@ -105,13 +119,18 @@ impl WebPage {
                     );
                     config.userContentController().addUserScript(&script);
                 }
-                let view = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), rect, &config);
+                let view =
+                    WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), rect, &config);
                 let terminated = Arc::new(AtomicBool::new(false));
                 let delegate = NavDelegate::new(mtm, terminated.clone());
-                let nav_proto: &ProtocolObject<dyn WKNavigationDelegate> = ProtocolObject::from_ref(&*delegate);
+                let nav_proto: &ProtocolObject<dyn WKNavigationDelegate> =
+                    ProtocolObject::from_ref(&*delegate);
                 view.setNavigationDelegate(Some(nav_proto));
                 // Fondo transparente: los overlays se componen sobre la escena.
-                view.setValue_forKey(Some(&NSNumber::new_bool(false)), ns_string!("drawsBackground"));
+                view.setValue_forKey(
+                    Some(&NSNumber::new_bool(false)),
+                    ns_string!("drawsBackground"),
+                );
                 // La instantánea es a 1× (un píxel por punto): sin esto WebKit mantiene la
                 // página a la escala de la pantalla (Retina 2×), con el cuádruple de
                 // píxeles en memoria y en cada repintado para dar la misma imagen.
@@ -124,7 +143,8 @@ impl WebPage {
 
                 // Ventana sin bordes lejos de cualquier pantalla pero dentro del espacio de
                 // coordenadas de 16 bits con signo de WindowServer ([-32768, 32767]).
-                let frame = CGRect::new(CGPoint::new(-16000.0 - w, -16000.0 - h), CGSize::new(w, h));
+                let frame =
+                    CGRect::new(CGPoint::new(-16000.0 - w, -16000.0 - h), CGSize::new(w, h));
                 let window = NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(mtm),
                     frame,
@@ -155,7 +175,11 @@ impl WebPage {
 
                 // Instantáneas a 1×: el ancho se da en puntos y la pantalla puede ser Retina
                 // (con la escala forzada a 1×, la página ya no lo es).
-                let scale = if overridden { 1.0 } else { window.backingScaleFactor().max(1.0) };
+                let scale = if overridden {
+                    1.0
+                } else {
+                    window.backingScaleFactor().max(1.0)
+                };
                 let snapshot = WKSnapshotConfiguration::new(mtm);
                 snapshot.setRect(rect);
                 snapshot.setAfterScreenUpdates(false);
@@ -164,13 +188,24 @@ impl WebPage {
                 // WebKit conserva el bloque hasta terminar la instantánea, incluso si se cierra la página.
                 let completion = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
                     crate::from_system(|| {
-                        let cg = image
-                            .as_ref()
-                            .and_then(|image| image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None));
+                        let cg = image.as_ref().and_then(|image| {
+                            image.CGImageForProposedRect_context_hints(
+                                std::ptr::null_mut(),
+                                None,
+                                None,
+                            )
+                        });
                         on_snapshot(cg);
                     })
                 });
-                Self { window, view, _delegate: delegate, terminated, snapshot, completion }
+                Self {
+                    window,
+                    view,
+                    _delegate: delegate,
+                    terminated,
+                    snapshot,
+                    completion,
+                }
             }
         })
     }
@@ -193,17 +228,24 @@ impl WebPage {
                         if raw.is_empty() || !std::path::Path::new(raw).is_absolute() {
                             return None;
                         }
-                        Some(NSURL::fileURLWithPath_isDirectory(&NSString::from_str(raw), false))
+                        Some(NSURL::fileURLWithPath_isDirectory(
+                            &NSString::from_str(raw),
+                            false,
+                        ))
                     });
                     let Some(file) = file else { return false };
                     if !file.isFileURL() {
                         return false;
                     }
-                    let Some(path) = file.path().map(|p| p.to_string()) else { return false };
+                    let Some(path) = file.path().map(|p| p.to_string()) else {
+                        return false;
+                    };
                     if path.is_empty() || !std::path::Path::new(&path).is_absolute() {
                         return false;
                     }
-                    let Some(dir) = file.URLByDeletingLastPathComponent() else { return false };
+                    let Some(dir) = file.URLByDeletingLastPathComponent() else {
+                        return false;
+                    };
                     if !dir.isFileURL() {
                         return false;
                     }
@@ -242,7 +284,10 @@ impl WebPage {
         // SAFETY: vista, configuración y bloque válidos; el bloque tiene la firma
         // que espera WebKit, que lo llama en el hilo principal.
         autoreleasepool(|_| unsafe {
-            self.view.takeSnapshotWithConfiguration_completionHandler(Some(&self.snapshot), &self.completion)
+            self.view.takeSnapshotWithConfiguration_completionHandler(
+                Some(&self.snapshot),
+                &self.completion,
+            )
         });
     }
 
@@ -259,7 +304,10 @@ impl Drop for WebPage {
             unsafe {
                 self.view.setNavigationDelegate(None);
                 self.view.stopLoading();
-                self.view.configuration().userContentController().removeAllUserScripts();
+                self.view
+                    .configuration()
+                    .userContentController()
+                    .removeAllUserScripts();
                 let _ = self.view.loadHTMLString_baseURL(ns_string!(""), None);
             }
             self.window.setContentView(None);

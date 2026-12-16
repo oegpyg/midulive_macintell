@@ -5,8 +5,8 @@ use super::voice::{ClipDetector, LIMITER_LOOKAHEAD, Limiter, VoiceChain};
 use anyhow::{Result, bail};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
-use std::sync::{Arc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -139,7 +139,10 @@ impl OneSided {
                 self.both = 0;
                 if self.active.is_none() && self.one >= ONE_SIDED_HOLD {
                     self.active = Some(loud);
-                    log::info!("Micrófono: sólo llega señal por el canal {}; se oye por los dos", if loud == 0 { "izquierdo" } else { "derecho" });
+                    log::info!(
+                        "Micrófono: sólo llega señal por el canal {}; se oye por los dos",
+                        if loud == 0 { "izquierdo" } else { "derecho" }
+                    );
                 }
             } else if rms[1 - loud] >= rms[loud] * 0.1 {
                 self.both += n;
@@ -160,11 +163,13 @@ impl OneSided {
 
 impl InputBuffer {
     fn start(&self) -> Option<Instant> {
-        self.anchor.map(|(origin, pos)| origin + sample_duration_u64(pos))
+        self.anchor
+            .map(|(origin, pos)| origin + sample_duration_u64(pos))
     }
 
     fn end(&self) -> Option<Instant> {
-        self.anchor.map(|(origin, pos)| origin + sample_duration_u64(pos + self.samples.len() as u64))
+        self.anchor
+            .map(|(origin, pos)| origin + sample_duration_u64(pos + self.samples.len() as u64))
     }
 
     fn advance(&mut self, samples: usize) {
@@ -218,13 +223,20 @@ impl Default for AudioInput {
 
 #[inline(always)]
 fn sanitize_stereo([l, r]: [f32; 2]) -> [f32; 2] {
-    [if l.is_finite() { l } else { 0.0 }, if r.is_finite() { r } else { 0.0 }]
+    [
+        if l.is_finite() { l } else { 0.0 },
+        if r.is_finite() { r } else { 0.0 },
+    ]
 }
 
 impl AudioInput {
     /// Entrada del micrófono (ver `OneSided`).
     pub fn microphone() -> Self {
-        Self { fix_one_sided: true, detect_clips: true, ..Self::default() }
+        Self {
+            fix_one_sided: true,
+            detect_clips: true,
+            ..Self::default()
+        }
     }
 
     /// Paso alto y compresor de voz (ver `voice`).
@@ -264,7 +276,12 @@ impl AudioInput {
         if !voice && !self.detect_clips {
             return;
         }
-        let InputBuffer { samples, voice: chain, clips: detector, .. } = buf;
+        let InputBuffer {
+            samples,
+            voice: chain,
+            clips: detector,
+            ..
+        } = buf;
         let (front, back) = samples.as_mut_slices();
         let in_front = n.min(front.len());
         let mut clips = 0;
@@ -282,7 +299,11 @@ impl AudioInput {
     }
 
     pub fn set_volume(&self, v: f32) {
-        let v = if v.is_finite() { v.clamp(0.0, 2.0) } else { 1.0 };
+        let v = if v.is_finite() {
+            v.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
         store_f32(&self.volume, v);
     }
 
@@ -315,7 +336,12 @@ impl AudioInput {
 
     // Si se supera la latencia máxima, sólo se conserva la mitad más reciente.
     // Descarta antes de copiar para que ni un bloque grande haga crecer el anillo.
-    fn append(&self, frames: usize, at: Option<Instant>, write: impl FnOnce(&mut VecDeque<[f32; CHANNELS]>, std::ops::Range<usize>)) {
+    fn append(
+        &self,
+        frames: usize,
+        at: Option<Instant>,
+        write: impl FnOnce(&mut VecDeque<[f32; CHANNELS]>, std::ops::Range<usize>),
+    ) {
         let mut buf = self.buf.lock();
         let mut first = 0;
         let mut fade_in = std::mem::take(&mut buf.fade_next);
@@ -378,8 +404,15 @@ impl AudioInput {
         if slip > 0 && buf.samples.len() > added_at {
             // Una muestra interpolada entre la anterior y la primera nueva.
             let next = buf.samples[added_at];
-            let prev = if added_at > 0 { buf.samples[added_at - 1] } else { next };
-            buf.samples.insert(added_at, [(prev[0] + next[0]) * 0.5, (prev[1] + next[1]) * 0.5]);
+            let prev = if added_at > 0 {
+                buf.samples[added_at - 1]
+            } else {
+                next
+            };
+            buf.samples.insert(
+                added_at,
+                [(prev[0] + next[0]) * 0.5, (prev[1] + next[1]) * 0.5],
+            );
         }
         if fade_in {
             if buf.samples.len() > added_at {
@@ -388,7 +421,8 @@ impl AudioInput {
                 buf.fade_next = true;
             }
         }
-        self.last_push_ns.store(super::sys::now_ns(), Ordering::Relaxed);
+        self.last_push_ns
+            .store(super::sys::now_ns(), Ordering::Relaxed);
     }
 
     fn push_with(&self, frames: usize, at: Option<Instant>, sample: impl Fn(usize) -> [f32; 2]) {
@@ -397,7 +431,13 @@ impl AudioInput {
 
     /// Respaldo para dispositivos que no entregan 48 kHz. Interpola los dos
     /// canales en la misma pasada directamente sobre el anillo.
-    pub fn push_resampled(&self, frames: usize, rate: u32, at: Option<Instant>, sample: impl Fn(usize) -> [f32; 2]) {
+    pub fn push_resampled(
+        &self,
+        frames: usize,
+        rate: u32,
+        at: Option<Instant>,
+        sample: impl Fn(usize) -> [f32; 2],
+    ) {
         if frames == 0 || rate == 0 {
             return;
         }
@@ -406,20 +446,37 @@ impl AudioInput {
         let step = i64::from(rate);
         let mut state = self.resampler.lock();
         if state.rate != rate {
-            *state = Resampler { rate, next: step - unit, previous: sanitize_stereo(sample(0)) };
+            *state = Resampler {
+                rate,
+                next: step - unit,
+                previous: sanitize_stereo(sample(0)),
+            };
         }
         let first = state.next;
         let end = (frames as i64 - 1) * unit;
-        let count = if first <= end { (end - first) / step + 1 } else { 0 };
+        let count = if first <= end {
+            (end - first) / step + 1
+        } else {
+            0
+        };
         let at = at.map(|at| {
-            let offset = Duration::from_secs_f64(first.unsigned_abs() as f64 / (unit * step) as f64);
-            if first < 0 { at.checked_sub(offset).unwrap_or(at) } else { at + offset }
+            let offset =
+                Duration::from_secs_f64(first.unsigned_abs() as f64 / (unit * step) as f64);
+            if first < 0 {
+                at.checked_sub(offset).unwrap_or(at)
+            } else {
+                at + offset
+            }
         });
         self.push_with(count as usize, at, |i| {
             let pos = first + i as i64 * step;
             let idx = pos.div_euclid(unit);
             let frac = pos.rem_euclid(unit) as f32 / unit as f32;
-            let a = if idx < 0 { state.previous } else { sanitize_stereo(sample(idx as usize)) };
+            let a = if idx < 0 {
+                state.previous
+            } else {
+                sanitize_stereo(sample(idx as usize))
+            };
             let b = sanitize_stereo(sample(((idx + 1) as usize).min(frames - 1)));
             [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
         });
@@ -443,7 +500,9 @@ impl AudioInput {
                 let (stereo, _) = samples.as_chunks::<CHANNELS>();
                 self.append(stereo.len(), at, |buf, range| buf.extend(&stereo[range]));
             }
-            n => self.push_with(samples.len() / n, at, |i| [samples[i * n], samples[i * n + 1]]),
+            n => self.push_with(samples.len() / n, at, |i| {
+                [samples[i * n], samples[i * n + 1]]
+            }),
         }
     }
 
@@ -459,7 +518,9 @@ impl AudioInput {
         match channels {
             0 => {}
             1 => self.push_with(samples.len(), at, |i| [s(samples[i]); 2]),
-            n => self.push_with(samples.len() / n, at, |i| [s(samples[i * n]), s(samples[i * n + 1])]),
+            n => self.push_with(samples.len() / n, at, |i| {
+                [s(samples[i * n]), s(samples[i * n + 1])]
+            }),
         }
     }
 
@@ -496,7 +557,11 @@ impl AudioInput {
             0
         };
         let mix = &mut mix[offset..];
-        let gain = if self.muted.load(Ordering::Relaxed) { 0.0 } else { load_f32(&self.volume) };
+        let gain = if self.muted.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            load_f32(&self.volume)
+        };
         let mut peak = [0f32; 2];
         let n = mix.len().min(buf.samples.len());
         if gain == 0.0 {
@@ -577,7 +642,13 @@ pub use platform::aac::AacEncoder;
 /// Codificador AAC-LC a `rate` Hz para bloques de `BLOCK_FRAMES` frames estéreo a 48 kHz.
 fn aac_encoder(rate: u32, bitrate_kbps: u32) -> Result<AacEncoder> {
     let bitrate = bitrate_kbps.clamp(64, 320) * 1000;
-    match AacEncoder::new(SAMPLE_RATE, rate, CHANNELS as u32, BLOCK_FRAMES as u32, bitrate) {
+    match AacEncoder::new(
+        SAMPLE_RATE,
+        rate,
+        CHANNELS as u32,
+        BLOCK_FRAMES as u32,
+        bitrate,
+    ) {
         Ok(encoder) => Ok(encoder),
         Err(status) => bail!(
             "{}",
@@ -615,10 +686,17 @@ impl Encoding {
     fn new(rate: u32, bitrate_kbps: u32, started: Instant, sink: AudioSinkFn) -> Result<Self> {
         Ok(Self {
             encoder: aac_encoder(rate, bitrate_kbps)?,
-            sink, started, rate, next_sample: None, resync_at: None, blocks: 0, packets: 0,
+            sink,
+            started,
+            rate,
+            next_sample: None,
+            resync_at: None,
+            blocks: 0,
+            packets: 0,
             // Sólo se emite la cabecera de 48 kHz; cada destino la adapta (`flv::header_at_rate`).
             sent_header: flv::audio_track(rate) != 0,
-            bitrate_kbps, failures: 0,
+            bitrate_kbps,
+            failures: 0,
         })
     }
 
@@ -633,7 +711,8 @@ impl Encoding {
     /// las que retiene AudioToolbox y la anticipación del limitador. El PTS se
     /// adelanta en esa cantidad para que el audio siga en sincronía con el vídeo.
     fn pending_samples(&self) -> i64 {
-        let at_rate = |samples: u64| (samples * u64::from(self.rate) / u64::from(SAMPLE_RATE)) as i64;
+        let at_rate =
+            |samples: u64| (samples * u64::from(self.rate) / u64::from(SAMPLE_RATE)) as i64;
         i64::from(self.encoder.leading_frames())
             + at_rate(LIMITER_LOOKAHEAD as u64 + self.blocks * BLOCK_FRAMES as u64)
             - (self.packets * BLOCK_FRAMES as u64) as i64
@@ -674,7 +753,11 @@ impl Encoding {
                 self.failures = 0;
                 if next >= 0 {
                     let ts_ms = next as u64 * 1000 / u64::from(self.rate);
-                    (self.sink)(flv::audio_frame_track(aac, ts_ms as u32, flv::audio_track(self.rate)));
+                    (self.sink)(flv::audio_frame_track(
+                        aac,
+                        ts_ms as u32,
+                        flv::audio_track(self.rate),
+                    ));
                 }
                 self.packets += 1;
                 self.next_sample = Some(next + BLOCK_FRAMES as i64);
@@ -683,7 +766,10 @@ impl Encoding {
             Err(e) => {
                 self.failures += 1;
                 if self.failures.is_power_of_two() {
-                    log::warn!("Error del codificador AAC ({} seguidos): {e:#}", self.failures);
+                    log::warn!(
+                        "Error del codificador AAC ({} seguidos): {e:#}",
+                        self.failures
+                    );
                 }
                 // Si reiniciarlo no basta, uno nuevo (si no, el directo sigue sin audio).
                 if self.failures % 8 == 0 {
@@ -735,7 +821,10 @@ impl Mixer {
                 let origin = Instant::now();
                 let block_ns = BLOCK_FRAMES as u128 * 1_000_000_000;
                 let boundary = |i: u64| {
-                    origin + Duration::from_nanos((u128::from(i) * block_ns / u128::from(SAMPLE_RATE)) as u64)
+                    origin
+                        + Duration::from_nanos(
+                            (u128::from(i) * block_ns / u128::from(SAMPLE_RATE)) as u64,
+                        )
                 };
                 let mut index = 0;
                 let mut mix = vec![0f32; BLOCK_FRAMES * CHANNELS];
@@ -750,11 +839,13 @@ impl Mixer {
                         break;
                     }
                     let now = Instant::now();
-                    let discontinuity = now.saturating_duration_since(deadline) > Duration::from_millis(250);
+                    let discontinuity =
+                        now.saturating_duration_since(deadline) > Duration::from_millis(250);
                     if discontinuity {
                         // Se retoma el último bloque completo, incluso tras la suspensión del Mac.
                         let elapsed = now.saturating_duration_since(origin).as_nanos();
-                        index = ((elapsed * u128::from(SAMPLE_RATE) / block_ns) as u64).saturating_sub(1);
+                        index = ((elapsed * u128::from(SAMPLE_RATE) / block_ns) as u64)
+                            .saturating_sub(1);
                     }
                     mixer.process(&mut mix, boundary(index), discontinuity);
                     index += 1;
@@ -769,7 +860,9 @@ impl Mixer {
         self.mic.mix_into(mix, block_time);
         self.system.mix_into(mix, block_time);
         self.media.lock().retain(|input| {
-            let Some(input) = input.upgrade() else { return false };
+            let Some(input) = input.upgrade() else {
+                return false;
+            };
             input.mix_into(mix, block_time);
             true
         });
@@ -829,7 +922,9 @@ impl Mixer {
         let encoding = Encoding::new(rate, bitrate_kbps, started, sink)?;
         let mut encodings = self.encodings.lock();
         // Puede haber cambiado mientras se creaba el codificador.
-        if encodings.first().is_some_and(|e| e.started == started) && encodings.iter().all(|e| e.rate != rate) {
+        if encodings.first().is_some_and(|e| e.started == started)
+            && encodings.iter().all(|e| e.rate != rate)
+        {
             encodings.push(encoding);
         }
         Ok(())
@@ -884,32 +979,56 @@ mod tests {
         let (_, avg_high) = encode_noise(256);
         // 96 kbps ≈ 256 bytes/paquete; 256 kbps ≈ 683 bytes/paquete.
         assert!((180..330).contains(&avg_low), "96 kbps → {avg_low} bytes");
-        assert!((520..800).contains(&avg_high), "256 kbps → {avg_high} bytes");
+        assert!(
+            (520..800).contains(&avg_high),
+            "256 kbps → {avg_high} bytes"
+        );
     }
 
     #[test]
     fn aac_reanchors_to_session_time_after_repeated_mixer_stalls() {
         let mixer = Mixer {
-            mic: Arc::default(), system: Arc::default(), media: Mutex::default(),
-            encodings: Mutex::default(), limiter: Mutex::default(), master_peak: Default::default(), running: AtomicBool::new(false),
+            mic: Arc::default(),
+            system: Arc::default(),
+            media: Mutex::default(),
+            encodings: Mutex::default(),
+            limiter: Mutex::default(),
+            master_peak: Default::default(),
+            running: AtomicBool::new(false),
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let epoch = mixer.start_encoding(160, Box::new(move |pkt| {
-            if !pkt.header { tx.send(pkt.ts_ms).unwrap(); }
-        })).unwrap();
+        let epoch = mixer
+            .start_encoding(
+                160,
+                Box::new(move |pkt| {
+                    if !pkt.header {
+                        tx.send(pkt.ts_ms).unwrap();
+                    }
+                }),
+            )
+            .unwrap();
         let mut mix = vec![0.; BLOCK_FRAMES * CHANNELS];
         let mut reference = None;
         for (i, start_ms) in [500u32, 8500, 60000].into_iter().enumerate() {
             for block in 0..16 {
-                let time = epoch + Duration::from_millis(u64::from(start_ms))
-                    + Duration::from_nanos(block * BLOCK_FRAMES as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE));
+                let time = epoch
+                    + Duration::from_millis(u64::from(start_ms))
+                    + Duration::from_nanos(
+                        block * BLOCK_FRAMES as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE),
+                    );
                 mixer.process(&mut mix, time, i != 0 && block == 0);
             }
-            let pts: Vec<_> = rx.try_iter().map(|ts| i64::from(ts) - i64::from(start_ms)).collect();
+            let pts: Vec<_> = rx
+                .try_iter()
+                .map(|ts| i64::from(ts) - i64::from(start_ms))
+                .collect();
             assert!(pts.len() >= 13);
             assert!(pts.windows(2).all(|w| matches!(w[1] - w[0], 21 | 22)));
             if let Some(reference) = &reference {
-                assert_eq!(&pts, reference, "cada recuperación conserva el mismo desfase con el vídeo");
+                assert_eq!(
+                    &pts, reference,
+                    "cada recuperación conserva el mismo desfase con el vídeo"
+                );
             } else {
                 reference = Some(pts);
             }
@@ -920,27 +1039,55 @@ mod tests {
     #[test]
     fn a_second_rate_keeps_the_clock_of_the_first() {
         let mixer = Mixer {
-            mic: Arc::default(), system: Arc::default(), media: Mutex::default(),
-            encodings: Mutex::default(), limiter: Mutex::default(), master_peak: Default::default(), running: AtomicBool::new(false),
+            mic: Arc::default(),
+            system: Arc::default(),
+            media: Mutex::default(),
+            encodings: Mutex::default(),
+            limiter: Mutex::default(),
+            master_peak: Default::default(),
+            running: AtomicBool::new(false),
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let tx2 = tx.clone();
-        let epoch = mixer.start_encoding(160, Box::new(move |pkt| tx.send(pkt).unwrap())).unwrap();
+        let epoch = mixer
+            .start_encoding(160, Box::new(move |pkt| tx.send(pkt).unwrap()))
+            .unwrap();
         for _ in 0..2 {
             let tx = tx2.clone();
-            mixer.add_rate(44_100, 160, Box::new(move |pkt| tx.send(pkt).unwrap())).unwrap();
+            mixer
+                .add_rate(44_100, 160, Box::new(move |pkt| tx.send(pkt).unwrap()))
+                .unwrap();
         }
-        assert_eq!(mixer.encodings.lock().len(), 2, "una sola vez por frecuencia");
+        assert_eq!(
+            mixer.encodings.lock().len(),
+            2,
+            "una sola vez por frecuencia"
+        );
         let mut mix = vec![0.; BLOCK_FRAMES * CHANNELS];
         for i in 0..60 * u64::from(SAMPLE_RATE) / BLOCK_FRAMES as u64 {
-            mixer.process(&mut mix, epoch + sample_duration_u64(i * BLOCK_FRAMES as u64), false);
+            mixer.process(
+                &mut mix,
+                epoch + sample_duration_u64(i * BLOCK_FRAMES as u64),
+                false,
+            );
         }
         let packets: Vec<_> = rx.try_iter().collect();
-        assert_eq!(packets.iter().filter(|p| p.header).count(), 1, "la cabecera es la de 48 kHz");
+        assert_eq!(
+            packets.iter().filter(|p| p.header).count(),
+            1,
+            "la cabecera es la de 48 kHz"
+        );
         let last = [0, 1].map(|track| {
-            let pts: Vec<_> = packets.iter().filter(|p| !p.header && p.track == track).map(|p| p.ts_ms).collect();
+            let pts: Vec<_> = packets
+                .iter()
+                .filter(|p| !p.header && p.track == track)
+                .map(|p| p.ts_ms)
+                .collect();
             let steps = if track == 0 { [21, 22] } else { [23, 24] };
-            assert!(pts.windows(2).all(|w| steps.contains(&(w[1] - w[0]))), "sin huecos ni solapes");
+            assert!(
+                pts.windows(2).all(|w| steps.contains(&(w[1] - w[0]))),
+                "sin huecos ni solapes"
+            );
             *pts.last().unwrap()
         });
         assert!(last[0].abs_diff(last[1]) < 60, "{last:?}");
@@ -950,23 +1097,44 @@ mod tests {
     fn manual_resync_keeps_shared_aac_continuous_for_recording() {
         let encode = |resync: bool| {
             let mixer = Mixer {
-                mic: Arc::default(), system: Arc::default(), media: Mutex::default(),
-                encodings: Mutex::default(), limiter: Mutex::default(), master_peak: Default::default(), running: AtomicBool::new(false),
+                mic: Arc::default(),
+                system: Arc::default(),
+                media: Mutex::default(),
+                encodings: Mutex::default(),
+                limiter: Mutex::default(),
+                master_peak: Default::default(),
+                running: AtomicBool::new(false),
             };
             let (tx, rx) = std::sync::mpsc::channel();
-            let epoch = mixer.start_encoding(160, Box::new(move |pkt| {
-                if !pkt.header { tx.send(pkt.ts_ms).unwrap(); }
-            })).unwrap();
+            let epoch = mixer
+                .start_encoding(
+                    160,
+                    Box::new(move |pkt| {
+                        if !pkt.header {
+                            tx.send(pkt.ts_ms).unwrap();
+                        }
+                    }),
+                )
+                .unwrap();
             let mut mix = vec![0.; BLOCK_FRAMES * CHANNELS];
             for i in 0..60 {
-                let at = epoch + Duration::from_nanos(i * BLOCK_FRAMES as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE));
-                mixer.mic.push_interleaved(&[0.25; BLOCK_FRAMES], 1, Some(at));
+                let at = epoch
+                    + Duration::from_nanos(
+                        i * BLOCK_FRAMES as u64 * 1_000_000_000 / u64::from(SAMPLE_RATE),
+                    );
+                mixer
+                    .mic
+                    .push_interleaved(&[0.25; BLOCK_FRAMES], 1, Some(at));
                 if resync && matches!(i, 15 | 30 | 31) {
                     mixer.resync(at + Duration::from_millis(1));
                 }
                 mixer.process(&mut mix, at, false);
                 // El primer bloque empieza con la anticipación del limitador en silencio.
-                let skip = if i == 0 { LIMITER_LOOKAHEAD * CHANNELS } else { 0 };
+                let skip = if i == 0 {
+                    LIMITER_LOOKAHEAD * CHANNELS
+                } else {
+                    0
+                };
                 assert!(mix[skip..].iter().all(|s| *s == 0.25));
             }
             rx.try_iter().collect::<Vec<_>>()
@@ -975,7 +1143,12 @@ mod tests {
         let resynced = encode(true);
         assert!(reference.len() >= 55);
         assert_eq!(resynced.len(), reference.len());
-        assert!(resynced.iter().zip(reference).all(|(ts, expected)| ts.abs_diff(expected) <= 1));
+        assert!(
+            resynced
+                .iter()
+                .zip(reference)
+                .all(|(ts, expected)| ts.abs_diff(expected) <= 1)
+        );
     }
 
     #[test]
@@ -985,7 +1158,9 @@ mod tests {
         // la señal debe salir exactamente continua, sin ceros insertados ni muestras recortadas.
         let input = AudioInput::default();
         let total = BLOCK_FRAMES * 4;
-        let signal: Vec<f32> = (0..total).map(|i| ((i as f32) * 0.05).sin() * 0.5).collect();
+        let signal: Vec<f32> = (0..total)
+            .map(|i| ((i as f32) * 0.05).sin() * 0.5)
+            .collect();
         let jitters: [i64; 8] = [0, 2, -1, 3, -2, 1, -3, 2];
         for (idx, chunk) in signal.chunks_exact(512).enumerate() {
             let nominal = idx as i64 * 512 + jitters[idx % jitters.len()];
@@ -1001,7 +1176,10 @@ mod tests {
             assert!(input.mix_into(part, block + sample_duration(i * BLOCK_FRAMES)));
         }
         let expected: Vec<f32> = signal.iter().flat_map(|&v| [v, v]).collect();
-        assert_eq!(mix, expected, "el jitter de captura no debe insertar ceros ni recortar muestras");
+        assert_eq!(
+            mix, expected,
+            "el jitter de captura no debe insertar ceros ni recortar muestras"
+        );
 
         // Desfase inicial de fase, hueco real (> JITTER_TOLERANCE) con rampa suave y pausa larga.
         for shift in [0, 1, 317, 1023] {
@@ -1018,8 +1196,14 @@ mod tests {
             let frame = |idx: usize| mix[idx * 2];
             assert!((frame(shift) - 0.5).abs() < 1e-6);
             // Antes del hueco real hace fade-out a 0 y al volver hace fade-in hasta 0.4.
-            assert!(frame(shift + 39).abs() < 1e-6, "rampa de salida antes del hueco");
-            assert!(frame(shift + 40 + real_gap).abs() < 1e-6, "rampa de entrada tras el hueco");
+            assert!(
+                frame(shift + 39).abs() < 1e-6,
+                "rampa de salida antes del hueco"
+            );
+            assert!(
+                frame(shift + 40 + real_gap).abs() < 1e-6,
+                "rampa de entrada tras el hueco"
+            );
             assert!((frame(shift + 40 + real_gap + 39) - 0.4).abs() < 1e-6);
             input.push_interleaved(&[0.8; 128], 1, at(blocks * BLOCK_FRAMES));
             let resume = block + Duration::from_secs(4);
@@ -1047,7 +1231,8 @@ mod tests {
                 let block_time = origin + sample_duration(block * BLOCK_FRAMES);
                 loop {
                     // Hora del sistema del paquete `sent`: su primera muestra según el reloj del dispositivo.
-                    let at = origin + Duration::from_secs_f64(produced as f64 / (SAMPLE_RATE as f64 * drift));
+                    let at = origin
+                        + Duration::from_secs_f64(produced as f64 / (SAMPLE_RATE as f64 * drift));
                     if at > block_time + lead {
                         break;
                     }
@@ -1061,10 +1246,16 @@ mod tests {
             }
             assert!(sent > 3900);
             for (i, mix) in out.iter().enumerate().skip(1) {
-                assert!(mix.iter().all(|&v| (v - 0.5).abs() < 1e-6), "deriva {drift}: hueco en el bloque {i}");
+                assert!(
+                    mix.iter().all(|&v| (v - 0.5).abs() < 1e-6),
+                    "deriva {drift}: hueco en el bloque {i}"
+                );
             }
             let buffered = input.buf.lock().samples.len();
-            assert!(buffered < JITTER_TOLERANCE * 3, "deriva {drift}: {buffered} muestras en cola");
+            assert!(
+                buffered < JITTER_TOLERANCE * 3,
+                "deriva {drift}: {buffered} muestras en cola"
+            );
         }
     }
 
@@ -1082,7 +1273,10 @@ mod tests {
         let buf = input.buf.lock();
         let last = buf.samples.back().unwrap();
         assert_eq!(last[0], last[1], "tras 1 s se oye por los dos canales");
-        assert!(buf.samples.iter().rev().take(100).any(|s| s[1].abs() > 0.1), "la derecha lleva la voz");
+        assert!(
+            buf.samples.iter().rev().take(100).any(|s| s[1].abs() > 0.1),
+            "la derecha lleva la voz"
+        );
         drop(buf);
         // Un micro estéreo de verdad no se toca.
         let stereo = AudioInput::microphone();
@@ -1107,7 +1301,11 @@ mod tests {
     fn soft_clip_matches_the_reference_curve() {
         let reference = |s: f32| {
             let a = s.abs();
-            if a > 0.9 { s.signum() * (0.9 + 0.1 * ((a - 0.9) / (a - 0.9 + 0.1))) } else { s }
+            if a > 0.9 {
+                s.signum() * (0.9 + 0.1 * ((a - 0.9) / (a - 0.9 + 0.1)))
+            } else {
+                s
+            }
         };
         for i in -40_000..=40_000 {
             let s = i as f32 / 10_000.0;
@@ -1126,7 +1324,10 @@ mod tests {
     fn input_mixes_and_reports_peaks() {
         let input = AudioInput::default();
         let mut mix = vec![0f32; BLOCK_FRAMES * CHANNELS];
-        assert!(!input.mix_into(&mut mix, Instant::now()), "sin datos no debe mezclar");
+        assert!(
+            !input.mix_into(&mut mix, Instant::now()),
+            "sin datos no debe mezclar"
+        );
         input.push_interleaved(&vec![0.5f32; BLOCK_FRAMES * 3], 1, None);
         input.set_volume(0.5);
         assert!(input.mix_into(&mut mix, Instant::now()));
@@ -1156,10 +1357,16 @@ mod tests {
         let mut mix = vec![0f32; BLOCK_FRAMES * CHANNELS];
         mixer.process(&mut mix, Instant::now(), false);
         // Sale con la anticipación del limitador.
-        assert!((mix[LIMITER_LOOKAHEAD * CHANNELS] - 0.25).abs() < 1e-6, "el audio del vídeo debe sonar");
+        assert!(
+            (mix[LIMITER_LOOKAHEAD * CHANNELS] - 0.25).abs() < 1e-6,
+            "el audio del vídeo debe sonar"
+        );
         drop(input);
         mixer.process(&mut mix, Instant::now(), false);
-        assert!(mixer.media.lock().is_empty(), "la entrada soltada debe salir de la mezcla");
+        assert!(
+            mixer.media.lock().is_empty(),
+            "la entrada soltada debe salir de la mezcla"
+        );
     }
 
     #[test]
@@ -1175,7 +1382,9 @@ mod tests {
             running: AtomicBool::new(false),
         };
         let mut mix = vec![0f32; BLOCK_FRAMES * CHANNELS];
-        mixer.mic.push_interleaved(&vec![0.4f32; BLOCK_FRAMES * 8], 1, None);
+        mixer
+            .mic
+            .push_interleaved(&vec![0.4f32; BLOCK_FRAMES * 8], 1, None);
         mixer.process(&mut mix, Instant::now(), false);
         let (full, _) = mixer.take_master_peak();
         assert!((full - 0.4).abs() < 1e-6);
@@ -1186,7 +1395,10 @@ mod tests {
         mixer.take_master_peak();
         mixer.process(&mut mix, Instant::now(), false);
         let (half, _) = mixer.take_master_peak();
-        assert!((half - 0.2).abs() < 1e-6, "con el micro al 50 % la salida marca {half}");
+        assert!(
+            (half - 0.2).abs() < 1e-6,
+            "con el micro al 50 % la salida marca {half}"
+        );
         mixer.mic.set_muted(true);
         mixer.process(&mut mix, Instant::now(), false);
         mixer.take_master_peak();
@@ -1211,16 +1423,24 @@ mod tests {
         mixer.mic.set_volume(1.5);
         assert!(!mixer.mic.clipping());
         let shout: Vec<f32> = (0..BLOCK_FRAMES * 4)
-            .map(|i| (1.6 * (std::f32::consts::TAU * 220.0 * i as f32 / SAMPLE_RATE as f32).sin()).clamp(-1.0, 1.0))
+            .map(|i| {
+                (1.6 * (std::f32::consts::TAU * 220.0 * i as f32 / SAMPLE_RATE as f32).sin())
+                    .clamp(-1.0, 1.0)
+            })
             .collect();
         let mut mix = vec![0f32; BLOCK_FRAMES * CHANNELS];
         for _ in 0..3 {
             mixer.mic.push_interleaved(&shout, 1, None);
-            mixer.system.push_interleaved(&vec![0.5; BLOCK_FRAMES * 8], 2, None);
+            mixer
+                .system
+                .push_interleaved(&vec![0.5; BLOCK_FRAMES * 8], 2, None);
             for _ in 0..4 {
                 mixer.process(&mut mix, Instant::now(), false);
                 let peak = mix.iter().fold(0f32, |m, s| m.max(s.abs()));
-                assert!(peak <= super::super::voice::LIMITER_CEILING + 1e-5, "pico {peak}");
+                assert!(
+                    peak <= super::super::voice::LIMITER_CEILING + 1e-5,
+                    "pico {peak}"
+                );
             }
         }
         assert!(mixer.mic.clipping(), "el recorte de la entrada se avisa");
@@ -1233,14 +1453,22 @@ mod tests {
         let input = AudioInput::default();
         let mut mix = vec![0f32; BLOCK_FRAMES * CHANNELS];
         // Llenar y vaciar a destiempo hace que el búfer circular dé la vuelta.
-        let block = |l: f32, r: f32, frames: usize| -> Vec<f32> { (0..frames).flat_map(|_| [l, r]).collect() };
+        let block = |l: f32, r: f32, frames: usize| -> Vec<f32> {
+            (0..frames).flat_map(|_| [l, r]).collect()
+        };
         for round in 0..20 {
             input.push_interleaved(&block(0.1, 0.9, BLOCK_FRAMES + 333), 2, None);
             mix.fill(0.0);
             if input.mix_into(&mut mix, Instant::now()) {
-                assert!(mix.chunks(2).all(|f| f == [0.1, 0.9]), "ronda {round}: L/R intercalados en orden");
+                assert!(
+                    mix.chunks(2).all(|f| f == [0.1, 0.9]),
+                    "ronda {round}: L/R intercalados en orden"
+                );
                 let (l, r) = input.take_peak();
-                assert!((l - 0.1).abs() < 1e-6 && (r - 0.9).abs() < 1e-6, "picos por canal: {l} {r}");
+                assert!(
+                    (l - 0.1).abs() < 1e-6 && (r - 0.9).abs() < 1e-6,
+                    "picos por canal: {l} {r}"
+                );
             }
         }
     }
@@ -1270,7 +1498,10 @@ mod tests {
                 input.push_resampled((2000 - start).min(7), rate, None, |i| sample(start + i));
             }
             assert_eq!(input.buf.lock().samples, whole.buf.lock().samples);
-            assert_eq!(input.buf.lock().samples.len(), 2000 * SAMPLE_RATE as usize / rate as usize);
+            assert_eq!(
+                input.buf.lock().samples.len(),
+                2000 * SAMPLE_RATE as usize / rate as usize
+            );
         }
     }
 
@@ -1282,7 +1513,10 @@ mod tests {
         input.push_interleaved(&packet, 2, None);
         let mut buf = input.buf.lock();
         assert!(buf.samples.capacity() <= MAX_BUFFERED);
-        assert_eq!(buf.samples.make_contiguous().as_flattened(), &packet[packet.len() - MAX_BUFFERED..]);
+        assert_eq!(
+            buf.samples.make_contiguous().as_flattened(),
+            &packet[packet.len() - MAX_BUFFERED..]
+        );
     }
 
     #[test]

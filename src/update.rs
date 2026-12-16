@@ -52,12 +52,14 @@ impl Version {
 impl Ord for Version {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         // Con los mismos números, la versión final va después de sus betas.
-        self.numbers.cmp(&other.numbers).then_with(|| match (&self.pre, &other.pre) {
-            (None, None) => std::cmp::Ordering::Equal,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (Some(a), Some(b)) => a.cmp(b),
-        })
+        self.numbers
+            .cmp(&other.numbers)
+            .then_with(|| match (&self.pre, &other.pre) {
+                (None, None) => std::cmp::Ordering::Equal,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (Some(a), Some(b)) => a.cmp(b),
+            })
     }
 }
 
@@ -129,23 +131,55 @@ struct GitHubAsset {
 /// La última versión publicada, si es más nueva que `current`.
 pub fn check(current: &Version) -> Result<Option<Release>> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let resp = http::request("GET", &url, &[("X-GitHub-Api-Version", "2022-11-28")], http::Body::None)
-        .context(tr("No se pudo consultar la última versión", "Could not look up the latest version"))?;
+    let resp = http::request(
+        "GET",
+        &url,
+        &[("X-GitHub-Api-Version", "2022-11-28")],
+        http::Body::None,
+    )
+    .context(tr(
+        "No se pudo consultar la última versión",
+        "Could not look up the latest version",
+    ))?;
     if !resp.ok() {
-        bail!("{}", trf!("GitHub respondió {}: {}", "GitHub answered {}: {}", resp.status, resp.error_message()));
+        bail!(
+            "{}",
+            trf!(
+                "GitHub respondió {}: {}",
+                "GitHub answered {}: {}",
+                resp.status,
+                resp.error_message()
+            )
+        );
     }
     newer_release(resp.json()?, current)
 }
 
 fn newer_release(release: GitHubRelease, current: &Version) -> Result<Option<Release>> {
-    let version = Version::parse(&release.tag_name)
-        .ok_or_else(|| anyhow!(trf!("Versión no válida: {}", "Invalid version: {}", release.tag_name)))?;
+    let version = Version::parse(&release.tag_name).ok_or_else(|| {
+        anyhow!(trf!(
+            "Versión no válida: {}",
+            "Invalid version: {}",
+            release.tag_name
+        ))
+    })?;
     if release.draft || release.prerelease || version <= *current {
         return Ok(None);
     }
     let zip_name = format!("Midulive-{version}-macos-arm64.zip");
-    let asset = |name: &str| release.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
-    let missing = || anyhow!(trf!("La versión {version} no trae {zip_name}", "Version {version} has no {zip_name}"));
+    let asset = |name: &str| {
+        release
+            .assets
+            .iter()
+            .find(|a| a.name == name)
+            .map(|a| a.browser_download_url.clone())
+    };
+    let missing = || {
+        anyhow!(trf!(
+            "La versión {version} no trae {zip_name}",
+            "Version {version} has no {zip_name}"
+        ))
+    };
     Ok(Some(Release {
         zip_url: asset(&zip_name).ok_or_else(missing)?,
         sha256_url: asset(&format!("{zip_name}.sha256")).ok_or_else(missing)?,
@@ -171,10 +205,26 @@ pub struct Changes {
 /// más nueva a la más antigua.
 pub fn changes_between(from: &Version, to: &Version) -> Result<Vec<Changes>> {
     let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100");
-    let resp = http::request("GET", &url, &[("X-GitHub-Api-Version", "2022-11-28")], http::Body::None)
-        .context(tr("No se pudieron leer las novedades", "Could not read what's new"))?;
+    let resp = http::request(
+        "GET",
+        &url,
+        &[("X-GitHub-Api-Version", "2022-11-28")],
+        http::Body::None,
+    )
+    .context(tr(
+        "No se pudieron leer las novedades",
+        "Could not read what's new",
+    ))?;
     if !resp.ok() {
-        bail!("{}", trf!("GitHub respondió {}: {}", "GitHub answered {}: {}", resp.status, resp.error_message()));
+        bail!(
+            "{}",
+            trf!(
+                "GitHub respondió {}: {}",
+                "GitHub answered {}: {}",
+                resp.status,
+                resp.error_message()
+            )
+        );
     }
     Ok(select_changes(resp.json()?, from, to))
 }
@@ -187,7 +237,9 @@ fn select_changes(releases: Vec<GitHubRelease>, from: &Version, to: &Version) ->
             let version = Version::parse(&release.tag_name)?;
             (version > *from && version <= *to).then(|| Changes {
                 sections: note_sections(release.body.as_deref().unwrap_or_default()),
-                date: release.published_at.and_then(|date| date.get(..10).map(str::to_string)),
+                date: release
+                    .published_at
+                    .and_then(|date| date.get(..10).map(str::to_string)),
                 page: release.html_url,
                 version,
             })
@@ -207,7 +259,9 @@ pub fn note_sections(notes: &str) -> Vec<(String, Vec<String>)> {
             title = heading.trim().to_string();
             continue;
         }
-        let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) else { continue };
+        let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) else {
+            continue;
+        };
         if title.eq_ignore_ascii_case("install") || item.trim().is_empty() {
             continue;
         }
@@ -231,11 +285,17 @@ pub fn running_app() -> Option<PathBuf> {
 /// casos sólo queda descargarla a mano desde la página de la release.
 pub fn install_blocker(app: Option<&Path>) -> Option<&'static str> {
     let Some(app) = app else {
-        return Some(tr("Midulive no se está ejecutando desde su app.", "Midulive isn't running from its app."));
+        return Some(tr(
+            "Midulive no se está ejecutando desde su app.",
+            "Midulive isn't running from its app.",
+        ));
     };
     // macOS abre las apps que no se han movido de la carpeta de la descarga
     // desde una copia temporal de sólo lectura.
-    if app.components().any(|c| c.as_os_str() == "AppTranslocation") {
+    if app
+        .components()
+        .any(|c| c.as_os_str() == "AppTranslocation")
+    {
         return Some(tr(
             "Mueve Midulive a la carpeta Aplicaciones para poder actualizarla desde la app.",
             "Move Midulive to the Applications folder to update it from the app.",
@@ -269,7 +329,11 @@ fn staging_dir(app: &Path) -> PathBuf {
 /// Descarga `release`, comprueba que es íntegra, nuestra y notarizada, y la deja
 /// lista junto a `app` para [`install`]. `progress(recibido, total)` informa de
 /// la descarga.
-pub fn prepare(release: &Release, app: &Path, progress: &mut dyn FnMut(usize, Option<usize>)) -> Result<PathBuf> {
+pub fn prepare(
+    release: &Release,
+    app: &Path,
+    progress: &mut dyn FnMut(usize, Option<usize>),
+) -> Result<PathBuf> {
     let zip = http::download_with_progress(&release.zip_url, MAX_DOWNLOAD, progress)?;
     let expected = http::download(&release.sha256_url)?;
     let expected = String::from_utf8_lossy(&expected);
@@ -277,7 +341,10 @@ pub fn prepare(release: &Release, app: &Path, progress: &mut dyn FnMut(usize, Op
     ensure!(
         expected.eq_ignore_ascii_case(&sha256_hex(&zip)),
         "{}",
-        tr("La descarga no coincide con su SHA-256", "The download doesn't match its SHA-256")
+        tr(
+            "La descarga no coincide con su SHA-256",
+            "The download doesn't match its SHA-256"
+        )
     );
 
     let stage = staging_dir(app);
@@ -286,14 +353,26 @@ pub fn prepare(release: &Release, app: &Path, progress: &mut dyn FnMut(usize, Op
     let zip_path = stage.join("Midulive.zip");
     std::fs::write(&zip_path, &zip)?;
     let unzipped = stage.join("app");
-    run(Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(&zip_path).arg(&unzipped))
-        .context(tr("No se pudo descomprimir la versión nueva", "Could not unzip the new version"))?;
+    run(Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(&zip_path)
+        .arg(&unzipped))
+    .context(tr(
+        "No se pudo descomprimir la versión nueva",
+        "Could not unzip the new version",
+    ))?;
     let _ = std::fs::remove_file(&zip_path);
-    let entries: Vec<_> = std::fs::read_dir(&unzipped)?.filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    let entries: Vec<_> = std::fs::read_dir(&unzipped)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name())
+        .collect();
     ensure!(
         entries == [APP_NAME],
         "{}",
-        tr("El zip no contiene sólo Midulive.app", "The zip doesn't contain only Midulive.app")
+        tr(
+            "El zip no contiene sólo Midulive.app",
+            "The zip doesn't contain only Midulive.app"
+        )
     );
     let new_app = unzipped.join(APP_NAME);
     verify(&new_app, &release.version)?;
@@ -304,11 +383,19 @@ pub fn prepare(release: &Release, app: &Path, progress: &mut dyn FnMut(usize, Op
 /// notarizada por Apple.
 fn verify(app: &Path, version: &Version) -> Result<()> {
     let plist = app.join("Contents/Info.plist");
-    let found = output(Command::new("/usr/bin/plutil").args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"]).arg(plist))?;
+    let found = output(
+        Command::new("/usr/bin/plutil")
+            .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
+            .arg(plist),
+    )?;
     ensure!(
         Version::parse(&found).as_ref() == Some(version),
         "{}",
-        trf!("La app descargada es la versión {}, no la {version}", "The downloaded app is version {}, not {version}", found.trim())
+        trf!(
+            "La app descargada es la versión {}, no la {version}",
+            "The downloaded app is version {}, not {version}",
+            found.trim()
+        )
     );
     let requirement = format!(
         "=anchor apple generic and identifier \"{BUNDLE_ID}\" \
@@ -316,10 +403,20 @@ fn verify(app: &Path, version: &Version) -> Result<()> {
          and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
          and certificate leaf[subject.OU] = \"{TEAM_ID}\""
     );
-    run(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R", &requirement]).arg(app))
-        .context(tr("La app descargada no está firmada por Midulive", "The downloaded app isn't signed by Midulive"))?;
-    run(Command::new("/usr/sbin/spctl").args(["--assess", "--type", "execute"]).arg(app))
-        .context(tr("Apple no ha notarizado la app descargada", "Apple hasn't notarized the downloaded app"))?;
+    run(Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict", "-R", &requirement])
+        .arg(app))
+    .context(tr(
+        "La app descargada no está firmada por Midulive",
+        "The downloaded app isn't signed by Midulive",
+    ))?;
+    run(Command::new("/usr/sbin/spctl")
+        .args(["--assess", "--type", "execute"])
+        .arg(app))
+    .context(tr(
+        "Apple no ha notarizado la app descargada",
+        "Apple hasn't notarized the downloaded app",
+    ))?;
     Ok(())
 }
 
@@ -348,7 +445,10 @@ pub fn install_when_closed(new_app: &Path, app: &Path) -> Result<()> {
         // Su propio grupo: no le llega lo que se mande al de la app.
         .process_group(0)
         .spawn()
-        .context(tr("No se pudo programar la instalación", "Could not schedule the installation"))?;
+        .context(tr(
+            "No se pudo programar la instalación",
+            "Could not schedule the installation",
+        ))?;
     Ok(())
 }
 
@@ -357,9 +457,11 @@ pub fn install_when_closed(new_app: &Path, app: &Path) -> Result<()> {
 /// abre la de antes y lo deja anotado para que lo cuente al abrirse.
 pub fn finish(args: &[String]) -> i32 {
     let at = args.iter().position(|a| a == FINISH_FLAG).unwrap_or(0);
-    let (Some(pid), Some(new_app), Some(app)) =
-        (args.get(at + 1).and_then(|p| p.parse::<u32>().ok()), args.get(at + 2), args.get(at + 3))
-    else {
+    let (Some(pid), Some(new_app), Some(app)) = (
+        args.get(at + 1).and_then(|p| p.parse::<u32>().ok()),
+        args.get(at + 2),
+        args.get(at + 3),
+    ) else {
         log::error!("{FINISH_FLAG}: argumentos no válidos: {args:?}");
         return 2;
     };
@@ -367,7 +469,11 @@ pub fn finish(args: &[String]) -> i32 {
     // Sólo se trabaja dentro de la carpeta de actualizaciones de esa app.
     let stage = staging_dir(app);
     if !new_app.starts_with(&stage) || new_app.file_name() != Some(APP_NAME.as_ref()) {
-        log::error!("{FINISH_FLAG}: {} no está en {}", new_app.display(), stage.display());
+        log::error!(
+            "{FINISH_FLAG}: {} no está en {}",
+            new_app.display(),
+            stage.display()
+        );
         return 2;
     }
     let deadline = std::time::Instant::now() + WAIT_FOR_EXIT;
@@ -388,7 +494,13 @@ pub fn finish(args: &[String]) -> i32 {
         Err(error) => {
             log::error!("No se pudo reemplazar {}: {error}", app.display());
             if let Some(marker) = failure_marker() {
-                let _ = std::fs::write(marker, trf!("No se pudo reemplazar la app: {error}", "Could not replace the app: {error}"));
+                let _ = std::fs::write(
+                    marker,
+                    trf!(
+                        "No se pudo reemplazar la app: {error}",
+                        "Could not replace the app: {error}"
+                    ),
+                );
             }
         }
     }
@@ -438,13 +550,19 @@ fn clean(stage: &Path) {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Ejecuta una herramienta del sistema; si falla, el error lleva lo que dijo.
 fn output(command: &mut Command) -> Result<String> {
     let program = command.get_program().to_string_lossy().into_owned();
-    let out = command.stdin(Stdio::null()).output().with_context(|| program.clone())?;
+    let out = command
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| program.clone())?;
     if !out.status.success() {
         bail!("{program}: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -487,25 +605,55 @@ mod tests {
             published_at: Some(format!("2026-12-1{}T20:00:00Z", tag.len() % 10)),
             assets: assets
                 .iter()
-                .map(|name| GitHubAsset { name: name.to_string(), browser_download_url: format!("https://example.com/{name}") })
+                .map(|name| GitHubAsset {
+                    name: name.to_string(),
+                    browser_download_url: format!("https://example.com/{name}"),
+                })
                 .collect(),
         }
     }
 
     #[test]
     fn picks_newer_releases_with_their_zip() {
-        let zip = ["Midulive-0.4.0-macos-arm64.zip", "Midulive-0.4.0-macos-arm64.zip.sha256"];
-        let release = newer_release(github("v0.4.0", &zip), &v("0.3.0")).unwrap().unwrap();
+        let zip = [
+            "Midulive-0.4.0-macos-arm64.zip",
+            "Midulive-0.4.0-macos-arm64.zip.sha256",
+        ];
+        let release = newer_release(github("v0.4.0", &zip), &v("0.3.0"))
+            .unwrap()
+            .unwrap();
         assert_eq!(release.version, v("0.4.0"));
-        assert_eq!(release.zip_url, "https://example.com/Midulive-0.4.0-macos-arm64.zip");
-        assert_eq!(release.sha256_url, "https://example.com/Midulive-0.4.0-macos-arm64.zip.sha256");
+        assert_eq!(
+            release.zip_url,
+            "https://example.com/Midulive-0.4.0-macos-arm64.zip"
+        );
+        assert_eq!(
+            release.sha256_url,
+            "https://example.com/Midulive-0.4.0-macos-arm64.zip.sha256"
+        );
         assert_eq!(release.notes, "## New\n\n- something");
-        assert!(newer_release(github("v0.4.0", &zip), &v("0.4.0")).unwrap().is_none(), "la misma");
-        assert!(newer_release(github("v0.4.0", &zip), &v("0.5.0")).unwrap().is_none(), "una anterior");
-        assert!(newer_release(github("v0.4.0", &zip[..1]), &v("0.3.0")).is_err(), "sin su SHA-256");
+        assert!(
+            newer_release(github("v0.4.0", &zip), &v("0.4.0"))
+                .unwrap()
+                .is_none(),
+            "la misma"
+        );
+        assert!(
+            newer_release(github("v0.4.0", &zip), &v("0.5.0"))
+                .unwrap()
+                .is_none(),
+            "una anterior"
+        );
+        assert!(
+            newer_release(github("v0.4.0", &zip[..1]), &v("0.3.0")).is_err(),
+            "sin su SHA-256"
+        );
         let mut pre = github("v0.4.0", &zip);
         pre.prerelease = true;
-        assert!(newer_release(pre, &v("0.3.0")).unwrap().is_none(), "las betas no se ofrecen");
+        assert!(
+            newer_release(pre, &v("0.3.0")).unwrap().is_none(),
+            "las betas no se ofrecen"
+        );
     }
 
     #[test]
@@ -515,7 +663,10 @@ mod tests {
             {"name":"Midulive-0.3.0-macos-arm64.zip","browser_download_url":"https://x/z"},
             {"name":"Midulive-0.3.0-macos-arm64.zip.sha256","browser_download_url":"https://x/s"}]}"#;
         let release: GitHubRelease = serde_json::from_str(json).unwrap();
-        assert_eq!(newer_release(release, &v("0.2.0")).unwrap().unwrap().notes, "");
+        assert_eq!(
+            newer_release(release, &v("0.2.0")).unwrap().unwrap().notes,
+            ""
+        );
     }
 
     #[test]
@@ -525,7 +676,13 @@ mod tests {
         assert_eq!(
             note_sections(notes),
             [
-                ("New".to_string(), vec!["stream to Facebook".to_string(), "redesign Settings".to_string()]),
+                (
+                    "New".to_string(),
+                    vec![
+                        "stream to Facebook".to_string(),
+                        "redesign Settings".to_string()
+                    ]
+                ),
                 ("Fixes".to_string(), vec!["fix the chat".to_string()]),
             ]
         );
@@ -534,19 +691,38 @@ mod tests {
 
     #[test]
     fn collects_the_versions_in_between() {
-        let releases = ["v0.1.0", "v0.4.0", "v0.2.0", "v0.3.0", "v0.5.0", "first-live-stream"].map(|tag| github(tag, &[]));
+        let releases = [
+            "v0.1.0",
+            "v0.4.0",
+            "v0.2.0",
+            "v0.3.0",
+            "v0.5.0",
+            "first-live-stream",
+        ]
+        .map(|tag| github(tag, &[]));
         let versions = |from: &str, to: &str| {
-            select_changes(releases.iter().map(|r| github(&r.tag_name, &[])).collect(), &v(from), &v(to))
-                .into_iter()
-                .map(|c| c.version.to_string())
-                .collect::<Vec<_>>()
+            select_changes(
+                releases.iter().map(|r| github(&r.tag_name, &[])).collect(),
+                &v(from),
+                &v(to),
+            )
+            .into_iter()
+            .map(|c| c.version.to_string())
+            .collect::<Vec<_>>()
         };
-        assert_eq!(versions("0.1.0", "0.4.0"), ["0.4.0", "0.3.0", "0.2.0"], "de la más nueva a la más antigua");
+        assert_eq!(
+            versions("0.1.0", "0.4.0"),
+            ["0.4.0", "0.3.0", "0.2.0"],
+            "de la más nueva a la más antigua"
+        );
         assert_eq!(versions("0.3.0", "0.4.0"), ["0.4.0"]);
         assert!(versions("0.4.0", "0.4.0").is_empty());
         let changes = select_changes(vec![github("v0.4.0", &[])], &v("0.3.0"), &v("0.4.0"));
         assert_eq!(changes[0].date.as_deref(), Some("2026-12-16"));
-        assert_eq!(changes[0].sections, [("New".to_string(), vec!["something".to_string()])]);
+        assert_eq!(
+            changes[0].sections,
+            [("New".to_string(), vec!["something".to_string()])]
+        );
     }
 
     #[test]
@@ -564,7 +740,10 @@ mod tests {
 
     #[test]
     fn hashes() {
-        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }
 

@@ -14,8 +14,8 @@
 //! panel inferior y no todas las vistas que observan el estado de la app.
 
 use super::palette;
-use arrayvec::ArrayVec;
 use crate::engine::Engine;
+use arrayvec::ArrayVec;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
 
@@ -62,7 +62,11 @@ pub fn hold(held_db: f32, peak_db: f32, dt: f32) -> f32 {
 pub fn follow(shown_db: f32, held_db: f32, dt: f32) -> f32 {
     let k = 1. - (-dt / SMOOTH_SECS).exp();
     let db = shown_db + (held_db - shown_db) * k;
-    if db - FLOOR_DB < SNAP_DB { FLOOR_DB } else { db }
+    if db - FLOOR_DB < SNAP_DB {
+        FLOOR_DB
+    } else {
+        db
+    }
 }
 
 /// Fracción de la barra (0…1) para un nivel en dB.
@@ -86,7 +90,13 @@ fn color_stops() -> [(f32, Hsla); 5] {
 fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
     let l = |x: f32, y: f32| x + (y - x) * t;
-    Rgba { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: l(a.a, b.a) }.into()
+    Rgba {
+        r: l(a.r, b.r),
+        g: l(a.g, b.g),
+        b: l(a.b, b.b),
+        a: l(a.a, b.a),
+    }
+    .into()
 }
 
 /// Tramos de una barra que llega hasta `db`: (ancho relativo a la barra, color
@@ -100,7 +110,11 @@ pub fn segments(db: f32) -> ArrayVec<(f32, Hsla, Hsla), 4> {
             break;
         }
         let end = db.min(b);
-        let to = if end < b { mix(from, to, (end - a) / (b - a)) } else { to };
+        let to = if end < b {
+            mix(from, to, (end - a) / (b - a))
+        } else {
+            to
+        };
         out.push((fraction(end) - fraction(a), from, to));
     }
     out
@@ -110,14 +124,28 @@ pub fn segments(db: f32) -> ArrayVec<(f32, Hsla, Hsla), 4> {
 /// cambia. Lo usan la escala tenue de la pista y el nivel pintado encima, que
 /// deben coincidir.
 pub fn segment_fill(from: Hsla, to: Hsla) -> Background {
-    if from == to { from.into() } else { linear_gradient(90., linear_color_stop(from, 0.), linear_color_stop(to, 1.)) }
+    if from == to {
+        from.into()
+    } else {
+        linear_gradient(90., linear_color_stop(from, 0.), linear_color_stop(to, 1.))
+    }
 }
 
 /// Siguiente lectura del temporizador tras la de `last`: con frames del preview
 /// recientes, un poco más tarde, para que la lectura vaya con el siguiente frame.
-fn next_due(last: Instant, last_preview: Option<Instant>, interval: Duration, now: Instant) -> Instant {
+fn next_due(
+    last: Instant,
+    last_preview: Option<Instant>,
+    interval: Duration,
+    now: Instant,
+) -> Instant {
     let pacing = last_preview.is_some_and(|t| now.saturating_duration_since(t) < PREVIEW_RECENT);
-    last + interval + if pacing { PREVIEW_SLACK } else { Duration::ZERO }
+    last + interval
+        + if pacing {
+            PREVIEW_SLACK
+        } else {
+            Duration::ZERO
+        }
 }
 
 pub struct Meters {
@@ -142,8 +170,15 @@ impl Meters {
         let visible = engine.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                let interval = if visible.preview_visible() { INTERVAL } else { HIDDEN_INTERVAL };
-                let Ok(due) = this.read_with(cx, |this, _| this.due(interval, Instant::now())) else { break };
+                let interval = if visible.preview_visible() {
+                    INTERVAL
+                } else {
+                    HIDDEN_INTERVAL
+                };
+                let Ok(due) = this.read_with(cx, |this, _| this.due(interval, Instant::now()))
+                else {
+                    break;
+                };
                 let wait = due.saturating_duration_since(Instant::now());
                 if !wait.is_zero() {
                     cx.background_executor().timer(wait).await;
@@ -193,10 +228,20 @@ impl Meters {
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
         // Tras una pausa larga (ventana oculta, sistema cargado) no se anima la caída acumulada.
-        let dt = now.saturating_duration_since(self.last).as_secs_f32().min(0.1);
+        let dt = now
+            .saturating_duration_since(self.last)
+            .as_secs_f32()
+            .min(0.1);
         self.last = now;
         let raw = self.engine.levels();
-        let peaks = [raw.mic.0, raw.mic.1, raw.system.0, raw.system.1, raw.master.0, raw.master.1];
+        let peaks = [
+            raw.mic.0,
+            raw.mic.1,
+            raw.system.0,
+            raw.system.1,
+            raw.master.0,
+            raw.master.1,
+        ];
         let mut changed = self.mic_live != raw.mic_live
             || self.system_live != raw.system_live
             || self.mic_clipping != raw.mic_clipping;
@@ -220,7 +265,9 @@ impl Meters {
 
 #[cfg(test)]
 mod tests {
-    use super::{FLOOR_DB, RELEASE_DB_PER_SEC, follow, fraction, hold, mix, palette, segments, to_db};
+    use super::{
+        FLOOR_DB, RELEASE_DB_PER_SEC, follow, fraction, hold, mix, palette, segments, to_db,
+    };
     use super::{INTERVAL, PREVIEW_RECENT, PREVIEW_SLACK, next_due};
     use std::time::Instant;
 
@@ -230,10 +277,19 @@ mod tests {
     fn timer_yields_to_preview_frames_while_they_arrive() {
         let start = Instant::now();
         assert_eq!(next_due(start, None, INTERVAL, start), start + INTERVAL);
-        assert_eq!(next_due(start, Some(start), INTERVAL, start), start + INTERVAL + PREVIEW_SLACK);
-        assert_eq!(next_due(start, Some(start), INTERVAL, start + PREVIEW_RECENT), start + INTERVAL);
+        assert_eq!(
+            next_due(start, Some(start), INTERVAL, start),
+            start + INTERVAL + PREVIEW_SLACK
+        );
+        assert_eq!(
+            next_due(start, Some(start), INTERVAL, start + PREVIEW_RECENT),
+            start + INTERVAL
+        );
         // A 60 fps el siguiente frame (16,7 ms) llega antes que el temporizador.
-        assert!(next_due(start, Some(start), INTERVAL, start) > start + std::time::Duration::from_micros(16_667));
+        assert!(
+            next_due(start, Some(start), INTERVAL, start)
+                > start + std::time::Duration::from_micros(16_667)
+        );
     }
 
     const DT: f32 = 1. / 60.;
@@ -247,7 +303,11 @@ mod tests {
         let mut frames = 0;
         while db > -40. {
             let next = hold(db, FLOOR_DB, DT);
-            assert!(db - next <= RELEASE_DB_PER_SEC * DT + 1e-4, "salto de {} dB", db - next);
+            assert!(
+                db - next <= RELEASE_DB_PER_SEC * DT + 1e-4,
+                "salto de {} dB",
+                db - next
+            );
             db = next;
             frames += 1;
         }
@@ -279,7 +339,11 @@ mod tests {
         assert!(shown > -7., "la barra va lenta: {shown} dB");
         // Un solo bloque saturado entre silencio llega a la zona roja.
         let (mut shown, mut held) = (-30., -30.);
-        let max = run(&mut shown, &mut held, std::iter::once(0.).chain(std::iter::repeat_n(FLOOR_DB, 20)));
+        let max = run(
+            &mut shown,
+            &mut held,
+            std::iter::once(0.).chain(std::iter::repeat_n(FLOOR_DB, 20)),
+        );
         assert!(max > -3., "una saturación sólo llega a {max} dB");
         // En silencio acaba exactamente en el suelo (y deja de repintar).
         run(&mut shown, &mut held, std::iter::repeat_n(FLOOR_DB, 300));

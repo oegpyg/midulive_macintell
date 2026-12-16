@@ -66,10 +66,13 @@ impl Runs {
         let open = (self.count > 0).then_some((self.count, self.value));
         let (open, tail) = match extra {
             None => (open, None),
-            Some(value) if open.is_some_and(|(_, v)| v == value) => (open.map(|(count, v)| (count + 1, v)), None),
+            Some(value) if open.is_some_and(|(_, v)| v == value) => {
+                (open.map(|(count, v)| (count + 1, v)), None)
+            }
             Some(value) => (open, Some((1, value))),
         };
-        let entries = (self.completed.len / 8) as u32 + u32::from(open.is_some()) + u32::from(tail.is_some());
+        let entries =
+            (self.completed.len / 8) as u32 + u32::from(open.is_some()) + u32::from(tail.is_some());
         b.bytes.extend_from_slice(&entries.to_be_bytes());
         b.table(&self.completed);
         for (count, value) in open.into_iter().chain(tail) {

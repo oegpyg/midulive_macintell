@@ -19,12 +19,13 @@ use crate::consts;
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_graphics::{CGBitmapContextCreate, CGBlendMode, CGColorSpace, CGContext, CGImage};
 use objc2_core_video::{
-    CVAttachmentMode, CVBuffer, CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetDataSize,
-    CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPixelFormatType,
-    CVPixelBufferGetPlaneCount, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane, CVPixelBufferIsPlanar,
-    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferPoolFlushFlags,
-    CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_32BGRA,
+    CVAttachmentMode, CVBuffer, CVPixelBuffer, CVPixelBufferGetBaseAddress,
+    CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetDataSize, CVPixelBufferGetHeight,
+    CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferGetPlaneCount,
+    CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane, CVPixelBufferIsPlanar,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
+    CVPixelBufferPoolFlushFlags, CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_32BGRA,
 };
 use std::ptr::NonNull;
 
@@ -58,12 +59,18 @@ impl PixelBuffer {
 
     /// ¿Declara matriz BT.601? (Por defecto se asume BT.709.)
     pub fn is_bt601(&self) -> bool {
-        self.has_attachment(consts::kCVImageBufferYCbCrMatrixKey(), consts::kCVImageBufferYCbCrMatrix_ITU_R_601_4())
+        self.has_attachment(
+            consts::kCVImageBufferYCbCrMatrixKey(),
+            consts::kCVImageBufferYCbCrMatrix_ITU_R_601_4(),
+        )
     }
 
     /// ¿Declara primarios Display P3 (cámaras Continuity/iPhone o vídeos P3)?
     pub fn is_p3(&self) -> bool {
-        self.has_attachment(consts::kCVImageBufferColorPrimariesKey(), consts::kCVImageBufferColorPrimaries_P3_D65())
+        self.has_attachment(
+            consts::kCVImageBufferColorPrimariesKey(),
+            consts::kCVImageBufferColorPrimaries_P3_D65(),
+        )
     }
 
     /// ¿Lleva el adjunto `key` con el valor `value`?
@@ -94,7 +101,9 @@ impl Plane<'_> {
     /// Los primeros `len` bytes de la fila `y` (menos si no caben).
     pub fn row(&self, y: usize, len: usize) -> &[u8] {
         let start = y.saturating_mul(self.stride).min(self.data.len());
-        let end = start.saturating_add(len.min(self.stride)).min(self.data.len());
+        let end = start
+            .saturating_add(len.min(self.stride))
+            .min(self.data.len());
         &self.data[start..end]
     }
 }
@@ -150,7 +159,13 @@ fn raw_plane(buf: &CVPixelBuffer, plane: usize) -> Option<RawPlane> {
             len = len.min(size);
         }
     }
-    Some(RawPlane { base, len, stride, width, height })
+    Some(RawPlane {
+        base,
+        len,
+        stride,
+        width,
+        height,
+    })
 }
 
 fn lock(buf: &CVPixelBuffer, flags: CVPixelBufferLockFlags) -> bool {
@@ -177,7 +192,12 @@ impl ReadLock<'_> {
         // la CPU sólo se escribe en buffers únicos (`PixelBufferMut`), así que
         // nadie más lo modifica mientras dura el préstamo.
         let data = unsafe { std::slice::from_raw_parts(raw.base.as_ptr(), raw.len) };
-        Some(Plane { data, stride: raw.stride, width: raw.width, height: raw.height })
+        Some(Plane {
+            data,
+            stride: raw.stride,
+            width: raw.width,
+            height: raw.height,
+        })
     }
 }
 
@@ -217,13 +237,20 @@ impl PixelBufferMut {
         if CVPixelBufferGetPixelFormatType(&self.0) != kCVPixelFormatType_32BGRA {
             return false;
         }
-        let Some(lock) = self.lock() else { return false };
-        let Some(raw) = raw_plane(lock.buf, 0) else { return false };
+        let Some(lock) = self.lock() else {
+            return false;
+        };
+        let Some(raw) = raw_plane(lock.buf, 0) else {
+            return false;
+        };
         let (w, h) = (raw.width, raw.height);
         if w == 0
             || h == 0
             || w.checked_mul(4).is_none_or(|row| raw.stride < row)
-            || raw.stride.checked_mul(h).is_none_or(|total| raw.len < total)
+            || raw
+                .stride
+                .checked_mul(h)
+                .is_none_or(|total| raw.len < total)
         {
             return false;
         }
@@ -232,7 +259,15 @@ impl PixelBufferMut {
         // de esta función: se suelta antes que el bloqueo.
         // kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little = BGRA premultiplicado.
         let context = unsafe {
-            CGBitmapContextCreate(raw.base.as_ptr().cast(), w, h, 8, raw.stride, Some(color_space), 2 | (2 << 12))
+            CGBitmapContextCreate(
+                raw.base.as_ptr().cast(),
+                w,
+                h,
+                8,
+                raw.stride,
+                Some(color_space),
+                2 | (2 << 12),
+            )
         };
         let Some(context) = context else { return false };
         let rect = objc2_core_foundation::CGRect::new(
@@ -271,7 +306,12 @@ impl WriteLock<'_> {
         // bytes; el buffer es único (`PixelBufferMut`) y `&mut self` impide
         // tener dos planos mutables a la vez.
         let data = unsafe { std::slice::from_raw_parts_mut(raw.base.as_ptr(), raw.len) };
-        Some(PlaneMut { data, stride: raw.stride, width: raw.width, height: raw.height })
+        Some(PlaneMut {
+            data,
+            stride: raw.stride,
+            width: raw.width,
+            height: raw.height,
+        })
     }
 }
 
@@ -304,7 +344,11 @@ unsafe impl Sync for BufferPool {}
 /// VideoToolbox recibe los mismos como atributos de origen de sus sesiones.
 pub(crate) fn buffer_attributes(width: u32, height: u32, pixel_format: u32) -> crate::cf::Dict {
     let attrs = dict();
-    set_i32(&attrs, consts::kCVPixelBufferPixelFormatTypeKey(), pixel_format as i32);
+    set_i32(
+        &attrs,
+        consts::kCVPixelBufferPixelFormatTypeKey(),
+        pixel_format as i32,
+    );
     set_i32(&attrs, consts::kCVPixelBufferWidthKey(), width as i32);
     set_i32(&attrs, consts::kCVPixelBufferHeightKey(), height as i32);
     set_bool(&attrs, consts::kCVPixelBufferMetalCompatibilityKey(), true);
@@ -319,10 +363,18 @@ impl BufferPool {
         }
         let attrs = buffer_attributes(width, height, pixel_format);
         // SAFETY: diccionario válido; Create deja el pool con +1 (o nulo).
-        let (status, pool) =
-            unsafe { crate::cf::create(|pool| CVPixelBufferPool::create(None, None, Some(as_cfdict(&attrs)), pool)) };
+        let (status, pool) = unsafe {
+            crate::cf::create(|pool| {
+                CVPixelBufferPool::create(None, None, Some(as_cfdict(&attrs)), pool)
+            })
+        };
         let pool = pool.filter(|_| status == 0)?;
-        Some(Self { pool, width, height, matrix })
+        Some(Self {
+            pool,
+            width,
+            height,
+            matrix,
+        })
     }
 
     pub fn release_unused(&self) {
@@ -341,7 +393,9 @@ impl BufferPool {
 
     fn create(&self) -> Option<CFRetained<CVPixelBuffer>> {
         // SAFETY: pool válido; CreatePixelBuffer deja el buffer con +1 (o nulo).
-        let (status, buf) = unsafe { crate::cf::create(|buf| CVPixelBufferPool::create_pixel_buffer(None, &self.pool, buf)) };
+        let (status, buf) = unsafe {
+            crate::cf::create(|buf| CVPixelBufferPool::create_pixel_buffer(None, &self.pool, buf))
+        };
         let buf = buf.filter(|_| status == 0)?;
         let mode = CVAttachmentMode::ShouldPropagate;
         let matrix = match self.matrix {
@@ -353,11 +407,21 @@ impl BufferPool {
         unsafe {
             CVBuffer::set_attachment(&buf, consts::kCVImageBufferYCbCrMatrixKey(), matrix, mode);
             let primaries = consts::kCVImageBufferColorPrimaries_ITU_R_709_2();
-            CVBuffer::set_attachment(&buf, consts::kCVImageBufferColorPrimariesKey(), primaries, mode);
+            CVBuffer::set_attachment(
+                &buf,
+                consts::kCVImageBufferColorPrimariesKey(),
+                primaries,
+                mode,
+            );
             // El compositor trabaja en sRGB sin aplicar la OETF de cámara BT.709:
             // etiquetar como sRGB (1-13-1) evita el lavado de contraste en QuickTime y preview.
             let transfer = consts::kCVImageBufferTransferFunction_sRGB();
-            CVBuffer::set_attachment(&buf, consts::kCVImageBufferTransferFunctionKey(), transfer, mode);
+            CVBuffer::set_attachment(
+                &buf,
+                consts::kCVImageBufferTransferFunctionKey(),
+                transfer,
+                mode,
+            );
         }
         Some(buf)
     }

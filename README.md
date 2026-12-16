@@ -27,7 +27,7 @@
 - **Horizontal and vertical at the same time**: a second 9:16 canvas with its own layout for TikTok, Instagram and YouTube Shorts.
 - **Twitch and YouTube built in**: sign in and the stream key sets itself. Both chats in one panel, stream title and category without leaving the app, Twitch Enhanced Broadcasting.
 - **Sources**: screen, window, camera, mic, images, video, text, countdowns, web pages and on-screen chat.
-- **Camera background removal** without a green screen, on the Neural Engine.
+- **Camera background removal** without a green screen, using Vision (and the Neural Engine on Apple Silicon).
 - **Recording** to MP4 straight from the stream, no second encode. The file stays playable even if your Mac loses power.
 - **Built for long streams**: adaptive bitrate when your upload struggles, and cameras, mics and captures that recover by themselves.
 - **Updates itself**: when a new version is out, an **Update** button shows up in the title bar. One click downloads it, checks it's signed and notarized, and restarts Midulive on it, showing what's new since the version you had. Never in the middle of a stream.
@@ -70,6 +70,8 @@ Requires macOS 14 or later on Apple Silicon.
 git clone https://github.com/midudev/midulive && cd midulive
 cargo run --release
 ```
+
+On an Intel Mac running macOS 14 or later, this builds for the Mac's native `x86_64` architecture. The downloadable release above is currently Apple Silicon only. Camera background removal uses Vision but does not have access to an Apple Neural Engine on Intel Macs.
 
 Signing in to Twitch or YouTube needs your own app credentials in `.env.local`: see [Development](docs/DEVELOPMENT.md#platform-credentials).
 
