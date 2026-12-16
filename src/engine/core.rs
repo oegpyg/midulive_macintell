@@ -23,7 +23,8 @@ use super::video_encoder::{
 };
 use crate::config::{
     AudioSettings, Canvas, Config, CountdownState, Destination, EncoderKind, H264Profile,
-    RateControl, Scene, Source, SourceKind, TransitionKind, TransitionSettings, VideoSettings,
+    RateControl, Scene, Source, SourceKind, SourceTransitionKind, TransitionKind,
+    TransitionSettings, VideoSettings,
 };
 use crate::i18n::tr;
 use anyhow::{Result, bail};
@@ -280,6 +281,71 @@ struct Transition {
     kind: TransitionKind,
 }
 
+#[derive(Clone, Copy)]
+struct SourceTransition {
+    start: Instant,
+    duration: Duration,
+    kind: SourceTransitionKind,
+    active: [bool; 2],
+    from_opacity: [f32; 2],
+    to_opacity: [f32; 2],
+    from_offset: [f32; 2],
+    to_offset: [f32; 2],
+}
+
+#[derive(Clone, Copy)]
+struct SourceTransitionFrame {
+    id: u64,
+    kind: SourceTransitionKind,
+    progress: f32,
+    active: [bool; 2],
+    from_opacity: [f32; 2],
+    to_opacity: [f32; 2],
+    from_offset: [f32; 2],
+    to_offset: [f32; 2],
+}
+
+impl SourceTransition {
+    fn frame(self, id: u64, now: Instant) -> SourceTransitionFrame {
+        SourceTransitionFrame {
+            id,
+            kind: self.kind,
+            progress: now.duration_since(self.start).as_secs_f32()
+                / self.duration.as_secs_f32().max(0.001),
+            active: self.active,
+            from_opacity: self.from_opacity,
+            to_opacity: self.to_opacity,
+            from_offset: self.from_offset,
+            to_offset: self.to_offset,
+        }
+    }
+}
+
+impl SourceTransitionFrame {
+    fn values(self, canvas: Canvas) -> Option<(f32, f32)> {
+        let index = canvas_index(canvas);
+        if !self.active[index] {
+            return None;
+        }
+        let t = ease(self.progress);
+        let opacity =
+            self.from_opacity[index] + (self.to_opacity[index] - self.from_opacity[index]) * t;
+        let offset = if self.kind == SourceTransitionKind::Slide {
+            self.from_offset[index] + (self.to_offset[index] - self.from_offset[index]) * t
+        } else {
+            0.0
+        };
+        Some((opacity, offset))
+    }
+}
+
+fn canvas_index(canvas: Canvas) -> usize {
+    match canvas {
+        Canvas::Main => 0,
+        Canvas::Vertical => 1,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DestStats {
     pub id: u64,
@@ -396,6 +462,7 @@ struct Inner {
     vertical: Mutex<Option<(u32, u32)>>,
     transition: Mutex<TransitionSettings>,
     active_transition: Mutex<Option<Transition>>,
+    active_source_transitions: Mutex<HashMap<u64, SourceTransition>>,
     /// Lienzos que muestra el preview (por índice de lienzo).
     preview_canvases: Mutex<[bool; 2]>,
     /// Alguien usa los frames (preview visible, emisión o grabación).
@@ -559,13 +626,19 @@ impl Inner {
             .lock()
             .as_ref()
             .map(|t| t.from.clone());
+        let animating: Vec<u64> = self
+            .active_source_transitions
+            .lock()
+            .keys()
+            .copied()
+            .collect();
         let video = self.video.lock().clone();
         let vertical = self.vertical.lock().is_some();
         let sources: Vec<&Source> = scene
             .sources
             .iter()
             .chain(from.iter().flat_map(|s| s.sources.iter()))
-            .filter(|s| shown(s, vertical))
+            .filter(|s| shown(s, vertical) || animating.contains(&s.id))
             .collect();
         let mut needed: Vec<CaptureKey> = sources
             .iter()
@@ -691,6 +764,25 @@ impl Inner {
         }
         (Some((transition.from.clone(), t, transition.kind)), false)
     }
+
+    fn source_transition_progress(&self) -> (Vec<SourceTransitionFrame>, bool) {
+        let now = Instant::now();
+        let mut active = self.active_source_transitions.lock();
+        let mut ended = false;
+        active.retain(|_, transition| {
+            if now.duration_since(transition.start) >= transition.duration {
+                ended = true;
+                false
+            } else {
+                true
+            }
+        });
+        let frames = active
+            .iter()
+            .map(|(&id, transition)| transition.frame(id, now))
+            .collect();
+        (frames, ended)
+    }
 }
 
 impl Engine {
@@ -711,6 +803,7 @@ impl Engine {
             vertical: Mutex::new(vertical),
             transition: Mutex::new(config.transition),
             active_transition: Mutex::new(None),
+            active_source_transitions: Mutex::default(),
             preview_canvases: Mutex::new([true, false]),
             consuming: Arc::new(AtomicBool::new(true)),
             captures: Mutex::new(HashMap::new()),
@@ -786,10 +879,19 @@ impl Engine {
 
     pub fn wants_chat_feed(&self) -> bool {
         let vertical = self.inner.vertical.lock().is_some();
+        let animating: Vec<u64> = self
+            .inner
+            .active_source_transitions
+            .lock()
+            .keys()
+            .copied()
+            .collect();
         let wanted = |scene: &Scene| {
             scene.sources.iter().any(|s| {
                 matches!(s.kind, SourceKind::ChatFeed(_))
-                    && (drawable(s, Canvas::Main) || (vertical && drawable(s, Canvas::Vertical)))
+                    && (drawable(s, Canvas::Main)
+                        || (vertical && drawable(s, Canvas::Vertical))
+                        || animating.contains(&s.id))
             })
         };
         wanted(&self.inner.scene.lock())
@@ -825,6 +927,7 @@ impl Engine {
         {
             let mut current = self.inner.scene.lock();
             if current.id != next.id {
+                self.inner.active_source_transitions.lock().clear();
                 let settings = *self.inner.transition.lock();
                 let duration = settings.duration();
                 *self.inner.active_transition.lock() = (!duration.is_zero()).then(|| Transition {
@@ -833,6 +936,62 @@ impl Engine {
                     duration,
                     kind: settings.kind,
                 });
+            } else {
+                let now = Instant::now();
+                let mut active = self.inner.active_source_transitions.lock();
+                active.retain(|id, _| next.sources.iter().any(|source| source.id == *id));
+                for target in &next.sources {
+                    let Some(previous) = current.sources.iter().find(|s| s.id == target.id) else {
+                        continue;
+                    };
+                    let from_visible = [
+                        previous.layout(Canvas::Main).visible,
+                        previous.layout(Canvas::Vertical).visible,
+                    ];
+                    let to_visible = [
+                        target.layout(Canvas::Main).visible,
+                        target.layout(Canvas::Vertical).visible,
+                    ];
+                    if target.transition == SourceTransitionKind::Cut {
+                        active.remove(&target.id);
+                        continue;
+                    }
+                    if from_visible == to_visible {
+                        continue;
+                    }
+                    let previous_transition = active.get(&target.id).copied();
+                    let duration = Duration::from_millis(u64::from(
+                        target.transition_duration_ms.clamp(50, 5000),
+                    ));
+                    let mut transition = SourceTransition {
+                        start: now,
+                        duration,
+                        kind: target.transition,
+                        active: [false; 2],
+                        from_opacity: [1.0; 2],
+                        to_opacity: [1.0; 2],
+                        from_offset: [0.0; 2],
+                        to_offset: [0.0; 2],
+                    };
+                    for canvas in Canvas::ALL {
+                        let index = canvas_index(canvas);
+                        if from_visible[index] == to_visible[index] {
+                            continue;
+                        }
+                        transition.active[index] = true;
+                        let current_values = previous_transition
+                            .and_then(|previous| previous.frame(target.id, now).values(canvas))
+                            .unwrap_or((
+                                if from_visible[index] { 1.0 } else { 0.0 },
+                                if from_visible[index] { 0.0 } else { -1.0 },
+                            ));
+                        transition.from_opacity[index] = current_values.0;
+                        transition.to_opacity[index] = if to_visible[index] { 1.0 } else { 0.0 };
+                        transition.from_offset[index] = current_values.1;
+                        transition.to_offset[index] = if to_visible[index] { 0.0 } else { 1.0 };
+                    }
+                    active.insert(target.id, transition);
+                }
             }
             *current = next;
         }
@@ -879,6 +1038,7 @@ impl Engine {
     /// ¿Hay una transición en curso? (Para pruebas e interfaz.)
     pub fn in_transition(&self) -> bool {
         self.inner.active_transition.lock().is_some()
+            || !self.inner.active_source_transitions.lock().is_empty()
     }
 
     /// Cambia resolución/fps. Se ignora el tamaño mientras hay una sesión activa.
@@ -1962,13 +2122,43 @@ impl RenderScene {
         size: (u32, u32),
         slots: &CaptureSlots,
     ) -> Self {
-        let layout = match canvas {
+        Self::resolve_with_source_transitions(original, canvas, size, slots, &[])
+    }
+
+    fn resolve_with_source_transitions(
+        original: &Arc<Scene>,
+        canvas: Canvas,
+        size: (u32, u32),
+        slots: &CaptureSlots,
+        source_transitions: &[SourceTransitionFrame],
+    ) -> Self {
+        let mut layout = match canvas {
             Canvas::Main => original.clone(),
             Canvas::Vertical => Arc::new(original.for_canvas(canvas)),
         };
+        if source_transitions
+            .iter()
+            .any(|transition| transition.values(canvas).is_some())
+        {
+            let mut animated = (*layout).clone();
+            for transition in source_transitions {
+                if transition.values(canvas).is_some()
+                    && let Some(source) = animated
+                        .sources
+                        .iter_mut()
+                        .find(|source| source.id == transition.id)
+                {
+                    source.visible = true;
+                }
+            }
+            layout = Arc::new(animated);
+        }
         let (w, h) = (size.0 as f32, size.1 as f32);
         let background = layout.sources.iter().rposition(|s| {
             s.visible
+                && !source_transitions
+                    .iter()
+                    .any(|transition| transition.id == s.id && transition.values(canvas).is_some())
                 && matches!(s.kind, SourceKind::Color { .. })
                 && s.opacity >= 1.0
                 && s.x <= 0.0
@@ -2038,8 +2228,42 @@ impl RenderScene {
         changed
     }
 
-    fn layers(&self, comp: &mut Compositor, now_ms: u64) -> Vec<super::compositor::Layer> {
-        comp.compose_at(&self.layout, now_ms, |i| self.frames.get(&i)?.slot.frame())
+    fn layers(
+        &self,
+        comp: &mut Compositor,
+        now_ms: u64,
+        canvas: Canvas,
+        source_transitions: &[SourceTransitionFrame],
+    ) -> Vec<super::compositor::Layer> {
+        if source_transitions.is_empty() {
+            return comp.compose_at(&self.layout, now_ms, |i| self.frames.get(&i)?.slot.frame());
+        }
+        let mut layout = (*self.layout).clone();
+        let mut wipes = Vec::new();
+        for transition in source_transitions {
+            let Some((opacity, offset)) = transition.values(canvas) else {
+                continue;
+            };
+            if let Some(source) = layout
+                .sources
+                .iter_mut()
+                .find(|source| source.id == transition.id)
+            {
+                source.visible = true;
+                match transition.kind {
+                    SourceTransitionKind::Cut => {}
+                    SourceTransitionKind::Fade => source.opacity *= opacity,
+                    SourceTransitionKind::Slide => source.x += offset * self.size.0 as f32,
+                    SourceTransitionKind::Wipe => wipes.push((transition.id, opacity)),
+                }
+            }
+        }
+        comp.compose_at_with_wipes(
+            &layout,
+            now_ms,
+            |i| self.frames.get(&i)?.slot.frame(),
+            &wipes,
+        )
     }
 }
 
@@ -2049,6 +2273,8 @@ fn submit_scene(
     scene: &RenderScene,
     from: Option<(&RenderScene, f32, TransitionKind)>,
     now_ms: u64,
+    canvas: Canvas,
+    source_transitions: &[SourceTransitionFrame],
     target: Target,
     preview_size: Option<(u32, u32)>,
     twitch_only: bool,
@@ -2059,7 +2285,7 @@ fn submit_scene(
     // Las de un `compose` anterior ya no valen.
     comp.take_twitch_layers();
     let Some((from, t, kind)) = from else {
-        let mut layers = scene.layers(comp, now_ms);
+        let mut layers = scene.layers(comp, now_ms, canvas, source_transitions);
         on_top_in_preview(comp, target, &mut layers);
         if twitch_only {
             comp.append_live_alert(&mut layers);
@@ -2076,11 +2302,24 @@ fn submit_scene(
             } else {
                 (scene, ease(t * 2.0 - 1.0))
             };
-            (shown.layers(comp, now_ms), None, opacity)
+            (
+                shown.layers(
+                    comp,
+                    now_ms,
+                    canvas,
+                    if std::ptr::eq(shown, scene) {
+                        source_transitions
+                    } else {
+                        &[]
+                    },
+                ),
+                None,
+                opacity,
+            )
         }
         TransitionKind::Fade | TransitionKind::Cut => (
-            from.layers(comp, now_ms),
-            Some(scene.layers(comp, now_ms)),
+            from.layers(comp, now_ms, canvas, &[]),
+            Some(scene.layers(comp, now_ms, canvas, source_transitions)),
             ease(t),
         ),
     };
@@ -2324,6 +2563,10 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
             // Ya no hacen falta las capturas de la escena saliente.
             inner.sync_captures();
         }
+        let (source_transitions, source_transition_ended) = inner.source_transition_progress();
+        if source_transition_ended {
+            inner.sync_captures();
+        }
         let version = inner.scene_version.load(Ordering::Acquire);
         let scene = inner.scene.lock().clone();
         let slots = inner.capture_slots.lock().clone();
@@ -2347,6 +2590,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
         comps.iter_mut().for_each(|comp| comp.set_clock(tick));
         if settings_changed
             || transition_ended
+            || source_transition_ended
             || was_live != is_live
             || was_preview != preview_target
         {
@@ -2366,8 +2610,17 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
                         | SourceKind::Countdown(_)
                         | SourceKind::TwitchAlerts(_)
                 );
-                let visible = ((is_live[0] || preview_target[0]) && drawable(source, Canvas::Main))
-                    || ((is_live[1] || preview_target[1]) && drawable(source, Canvas::Vertical));
+                let visible = ((is_live[0] || preview_target[0])
+                    && (drawable(source, Canvas::Main)
+                        || source_transitions.iter().any(|transition| {
+                            transition.id == source.id && transition.values(Canvas::Main).is_some()
+                        })))
+                    || ((is_live[1] || preview_target[1])
+                        && (drawable(source, Canvas::Vertical)
+                            || source_transitions.iter().any(|transition| {
+                                transition.id == source.id
+                                    && transition.values(Canvas::Vertical).is_some()
+                            })));
                 *keep.entry(source.id).or_default() |= rasterized && visible;
             }
             let chat = inner.chat_highlight.lock().clone();
@@ -2433,11 +2686,18 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
                 let comp = &mut comps[i];
                 comp.set_canvas(size.0, size.1);
                 let refresh = slots_changed
+                    || source_transition_ended
                     || scenes[i]
                         .as_ref()
                         .is_none_or(|s| s.size != size || !Arc::ptr_eq(&s.original, &scene));
                 if refresh {
-                    scenes[i] = Some(RenderScene::resolve(&scene, canvas, size, &last_slots));
+                    scenes[i] = Some(RenderScene::resolve_with_source_transitions(
+                        &scene,
+                        canvas,
+                        size,
+                        &last_slots,
+                        &source_transitions,
+                    ));
                 }
                 let shown = scenes[i].as_mut().unwrap();
                 let inputs_changed = shown.changed(wall_ms);
@@ -2466,6 +2726,8 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
                     || refresh
                     || settings_changed
                     || transition_ended
+                    || source_transition_ended
+                    || !source_transitions.is_empty()
                     || from.is_some()
                     || was_live[i] != is_live[i]
                     || (encoder.is_some() && outputs[i].is_none())
@@ -2498,6 +2760,8 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
                                     shown,
                                     from,
                                     wall_ms,
+                                    canvas,
+                                    &source_transitions,
                                     Target::Program,
                                     scaled,
                                     twitch_only,
@@ -2532,7 +2796,17 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
                         twitch_outputs[i] = None;
                         let target = Target::Preview(preview_size[i].0, preview_size[i].1);
                         if let Some((pending, layers)) = time_stage(profile, &mut preview, || {
-                            submit_scene(comp, shown, from, wall_ms, target, None, false)
+                            submit_scene(
+                                comp,
+                                shown,
+                                from,
+                                wall_ms,
+                                canvas,
+                                &source_transitions,
+                                target,
+                                None,
+                                false,
+                            )
                         }) {
                             if let Some(layers) = layers {
                                 comp.recycle_layers(layers);
@@ -3282,6 +3556,40 @@ impl CpuSampler {
         }
         (self.cpu, self.mem)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn source_visibility_uses_its_effect_and_scene_duration() {
+    let mut config = Config::default();
+    config.audio.mic_enabled = false;
+    config.audio.system_enabled = false;
+    let mut source = Source::new("Fondo", SourceKind::Color { rgb: 0 }, (1920, 1080));
+    source.transition = SourceTransitionKind::Wipe;
+    source.transition_duration_ms = 750;
+    config.scenes[0].sources.push(source);
+    let scene = config.scenes[0].clone();
+    let (engine, _) = Engine::new(&config);
+
+    let mut hidden = scene.clone();
+    hidden.sources[0].visible = false;
+    engine.set_scene(&hidden);
+
+    let active = engine.inner.active_source_transitions.lock();
+    let transition = active.get(&scene.sources[0].id).unwrap();
+    assert_eq!(transition.kind, SourceTransitionKind::Wipe);
+    assert_eq!(transition.duration, Duration::from_millis(750));
+    assert_eq!(transition.to_offset, [1.0, 1.0]);
+    let frame = transition.frame(
+        scene.sources[0].id,
+        transition.start + Duration::from_millis(375),
+    );
+    let (opacity, offset) = frame.values(Canvas::Main).unwrap();
+    assert!((opacity - 0.5).abs() < 0.001);
+    assert_eq!(offset, 0.0, "la cortina no desplaza la fuente");
+    drop(active);
+    assert!(engine.in_transition());
+    engine.shutdown();
 }
 
 #[cfg(test)]

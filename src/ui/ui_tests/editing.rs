@@ -1,7 +1,7 @@
 //! Deshacer y rehacer, copiar y pegar, y columnas redimensionables del panel inferior.
 
 use super::{frame, open, test_config};
-use crate::config::{MouseAction, MouseBinding, SourceKind};
+use crate::config::{MouseAction, MouseBinding, SourceKind, SourceTransitionKind};
 use crate::ui::test_support;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 
@@ -51,6 +51,39 @@ fn undo_and_redo_canvas_scene_and_source_edits(cx: &mut TestAppContext) {
     });
     cx.update_window(handle, |_, window, cx| frame(window, cx))
         .unwrap();
+}
+
+#[gpui_kit::test]
+fn source_transitions_are_configured_per_source_and_undoable(cx: &mut TestAppContext) {
+    let (_, main) = open(cx);
+    main.update(cx, |m, cx| {
+        let first = m.add_source("Primera".into(), SourceKind::Color { rgb: 0 }, cx);
+        let second = m.add_source("Segunda".into(), SourceKind::Color { rgb: 0 }, cx);
+        m.set_source_transition(first, SourceTransitionKind::Fade, cx);
+        m.set_source_transition_duration(first, 500, cx);
+        m.set_source_transition(second, SourceTransitionKind::Slide, cx);
+        m.set_source_transition_duration(second, 1000, cx);
+        let first_source = m.source(first).unwrap();
+        let second_source = m.source(second).unwrap();
+        assert_eq!(first_source.transition, SourceTransitionKind::Fade);
+        assert_eq!(first_source.transition_duration_ms, 500);
+        assert_eq!(second_source.transition, SourceTransitionKind::Slide);
+        assert_eq!(second_source.transition_duration_ms, 1000);
+
+        m.undo(cx);
+        assert_eq!(
+            m.source(second).unwrap().transition,
+            SourceTransitionKind::Cut
+        );
+        assert_eq!(m.source(second).unwrap().transition_duration_ms, 300);
+        m.undo(cx);
+        assert_eq!(
+            m.source(first).unwrap().transition,
+            SourceTransitionKind::Cut
+        );
+        assert_eq!(m.source(first).unwrap().transition_duration_ms, 300);
+        m.engine.shutdown();
+    });
 }
 
 #[gpui_kit::test]

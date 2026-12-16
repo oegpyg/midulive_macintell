@@ -520,6 +520,37 @@ impl TransitionKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SourceTransitionKind {
+    /// Cambio instantáneo.
+    #[default]
+    Cut,
+    /// La fuente aparece o desaparece con un fundido.
+    Fade,
+    /// La fuente entra desde la izquierda o sale hacia la derecha.
+    Slide,
+    /// La fuente aparece desde la izquierda o se oculta hacia la izquierda.
+    Wipe,
+}
+
+impl SourceTransitionKind {
+    pub const ALL: [SourceTransitionKind; 4] = [
+        SourceTransitionKind::Cut,
+        SourceTransitionKind::Fade,
+        SourceTransitionKind::Slide,
+        SourceTransitionKind::Wipe,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SourceTransitionKind::Cut => tr("Corte", "Cut"),
+            SourceTransitionKind::Fade => tr("Fundido", "Fade"),
+            SourceTransitionKind::Slide => tr("Deslizamiento", "Slide"),
+            SourceTransitionKind::Wipe => tr("Cortina horizontal", "Horizontal wipe"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TransitionSettings {
@@ -1443,10 +1474,20 @@ pub struct Source {
     pub vertical: Option<Layout>,
     #[serde(default, skip_serializing_if = "Effects::is_default")]
     pub effects: Effects,
+    /// Transición al mostrar u ocultar esta fuente.
+    #[serde(default)]
+    pub transition: SourceTransitionKind,
+    /// Duración de la transición de esta fuente, en milisegundos.
+    #[serde(default = "default_source_transition_duration")]
+    pub transition_duration_ms: u32,
 }
 
 fn one() -> f32 {
     1.0
+}
+
+fn default_source_transition_duration() -> u32 {
+    300
 }
 
 /// Caja por defecto del mensaje del chat en un lienzo de `cw`×`ch`. En
@@ -1776,6 +1817,8 @@ impl Source {
             crop: Crop::default(),
             vertical: None,
             effects: Effects::default(),
+            transition: SourceTransitionKind::default(),
+            transition_duration_ms: default_source_transition_duration(),
         }
     }
 }
@@ -3121,6 +3164,20 @@ mod canvas_tests {
         assert_eq!(t.duration(), std::time::Duration::from_millis(300));
         t.kind = TransitionKind::Cut;
         assert!(t.duration().is_zero());
+    }
+
+    #[test]
+    fn older_sources_default_to_cut_transition() {
+        let source = Source::new("Fondo", SourceKind::Color { rgb: 0 }, (1920, 1080));
+        let mut value = serde_json::to_value(source).unwrap();
+        value.as_object_mut().unwrap().remove("transition");
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("transition_duration_ms");
+        let source: Source = serde_json::from_value(value).unwrap();
+        assert_eq!(source.transition, SourceTransitionKind::Cut);
+        assert_eq!(source.transition_duration_ms, 300);
     }
 }
 

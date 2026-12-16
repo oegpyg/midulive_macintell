@@ -23,8 +23,8 @@ use super::{Scene1, Scene2, Scene3, Scene4, Scene5, Scene6, Scene7, Scene8, Scen
 use super::{lucide, palette};
 use crate::config::{
     Canvas, Config, Countdown, CountdownState, CountdownStyle, Crop, Destination, FRAME_RATES,
-    MouseAction, MouseBinding, Platform, Rect, Scene, Source, SourceKind, TRANSITION_DURATIONS,
-    TransitionKind, now_ms,
+    MouseAction, MouseBinding, Platform, Rect, Scene, Source, SourceKind, SourceTransitionKind,
+    TRANSITION_DURATIONS, TransitionKind, now_ms,
 };
 use crate::engine::compositor;
 use crate::engine::devices::{self, DeviceInfo, ShareableContent};
@@ -965,6 +965,37 @@ impl MainView {
             self.selected = None;
             self.scene_changed(cx);
         }
+    }
+
+    pub fn set_source_transition(
+        &mut self,
+        id: u64,
+        kind: SourceTransitionKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.change_source(id, cx, |source| {
+            if source.transition == kind {
+                return false;
+            }
+            source.transition = kind;
+            true
+        });
+    }
+
+    pub fn set_source_transition_duration(
+        &mut self,
+        id: u64,
+        duration_ms: u32,
+        cx: &mut Context<Self>,
+    ) {
+        let duration_ms = duration_ms.clamp(50, 5000);
+        self.change_source(id, cx, |source| {
+            if source.transition_duration_ms == duration_ms {
+                return false;
+            }
+            source.transition_duration_ms = duration_ms;
+            true
+        });
     }
 
     /// La siguiente de la lista (o la anterior, con `step` -1), dando la vuelta.
@@ -4015,6 +4046,57 @@ impl Dock {
                     dialogs::NewSource::Browser,
                 ))
             });
+        let (source_transition, source_duration) = m
+            .selected
+            .and_then(|id| m.config.active_scene().sources.iter().find(|s| s.id == id))
+            .map(|source| (source.transition, source.transition_duration_ms))
+            .unwrap_or((SourceTransitionKind::default(), 0));
+        let selected_source = m.selected;
+        let source_weak = main.downgrade();
+        let transition = Button::new("source-transition")
+            .ghost()
+            .xsmall()
+            .icon(AppIcon::Blend.icon())
+            .tooltip(format!(
+                "{} · {} ms",
+                source_transition.label(),
+                source_duration
+            ))
+            .disabled(!has_selection)
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                menu = menu.label(tr("Transición de fuente", "Source transition"));
+                for kind in SourceTransitionKind::ALL {
+                    let weak = source_weak.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(kind.label())
+                            .checked(kind == source_transition)
+                            .on_click(move |_, _, cx| {
+                                if let Some(id) = selected_source {
+                                    weak.update(cx, |m, cx| m.set_source_transition(id, kind, cx))
+                                        .ok();
+                                }
+                            }),
+                    );
+                }
+                menu = menu.separator().label(tr("Duración", "Duration"));
+                for ms in TRANSITION_DURATIONS {
+                    let weak = source_weak.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{ms} ms"))
+                            .checked(ms == source_duration)
+                            .on_click(move |_, _, cx| {
+                                if let Some(id) = selected_source {
+                                    weak.update(cx, |m, cx| {
+                                        m.set_source_transition_duration(id, ms, cx)
+                                    })
+                                    .ok();
+                                }
+                            }),
+                    );
+                }
+                menu
+            });
         let actions = h_flex()
             .gap_0p5()
             .child(add)
@@ -4053,6 +4135,7 @@ impl Dock {
                     }
                 })),
             )
+            .child(transition)
             .child(
                 tool(
                     "source-del",

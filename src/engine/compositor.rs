@@ -432,6 +432,16 @@ impl Layer {
             fx: LayerFx::default(),
         }
     }
+
+    fn wipe_from_left(&mut self, fraction: f32) {
+        let fraction = fraction.clamp(0.0, 1.0);
+        if self.fx.shadow.is_some() {
+            self.opacity *= fraction;
+            return;
+        }
+        self.w *= fraction;
+        self.region[2] = self.region[0] + (self.region[2] - self.region[0]) * fraction;
+    }
 }
 
 /// Tarjeta (mensaje del chat, alerta) en `rect` con una sombra suave de su
@@ -1024,13 +1034,27 @@ impl Compositor {
         &mut self,
         scene: &Scene,
         now_ms: u64,
+        frame_for: impl FnMut(usize) -> Option<SourceFrame>,
+    ) -> Vec<Layer> {
+        self.compose_at_with_wipes(scene, now_ms, frame_for, &[])
+    }
+
+    pub fn compose_at_with_wipes(
+        &mut self,
+        scene: &Scene,
+        now_ms: u64,
         mut frame_for: impl FnMut(usize) -> Option<SourceFrame>,
+        wipes: &[(u64, f32)],
     ) -> Vec<Layer> {
         self.seen_loaded_seq = self.cache.borrow().loaded_seq;
         self.chat_rect = None;
         let mut layers = std::mem::take(&mut self.spare_layers);
         layers.reserve(scene.sources.len());
         for (index, source) in scene.sources.iter().enumerate() {
+            let layer_start = layers.len();
+            let wipe = wipes
+                .iter()
+                .find_map(|(id, fraction)| (*id == source.id).then_some(*fraction));
             if !source.visible || source.w < 1.0 || source.h < 1.0 || source.opacity <= 0.001 {
                 // Puede seguir viéndose en el otro lienzo: aquí ya no hay que prepararla.
                 self.feeds.remove(&source.id);
@@ -1038,7 +1062,13 @@ impl Compositor {
             }
             let frame = match &source.kind {
                 SourceKind::TwitchAlerts(style) => {
+                    let alert_start = self.twitch_layers.len();
                     self.compose_twitch_alerts(source, style);
+                    if let Some(fraction) = wipe {
+                        for layer in &mut self.twitch_layers[alert_start..] {
+                            layer.wipe_from_left(fraction);
+                        }
+                    }
                     continue;
                 }
                 SourceKind::ChatFeed(style) => {
@@ -1048,6 +1078,11 @@ impl Compositor {
                         .entry(source.id)
                         .or_insert_with(|| chat_feed::Feed::new(style));
                     feed.draw(source, style, self.feed_live, &mut layers);
+                    if let Some(fraction) = wipe {
+                        for layer in &mut layers[layer_start..] {
+                            layer.wipe_from_left(fraction);
+                        }
+                    }
                     continue;
                 }
                 SourceKind::Color { rgb } => {
@@ -1060,6 +1095,11 @@ impl Compositor {
                         source.h,
                         source.opacity,
                     ));
+                    if let Some(fraction) = wipe {
+                        for layer in &mut layers[layer_start..] {
+                            layer.wipe_from_left(fraction);
+                        }
+                    }
                     continue;
                 }
                 SourceKind::Image { path } => self
@@ -1087,6 +1127,11 @@ impl Compositor {
                 }
                 SourceKind::Chat(style) => {
                     self.compose_chat(source, style, &mut layers);
+                    if let Some(fraction) = wipe {
+                        for layer in &mut layers[layer_start..] {
+                            layer.wipe_from_left(fraction);
+                        }
+                    }
                     continue;
                 }
                 SourceKind::Display { .. }
@@ -1163,6 +1208,11 @@ impl Compositor {
                         fade: None,
                     },
                 });
+                if let Some(fraction) = wipe {
+                    for layer in &mut layers[layer_start..] {
+                        layer.wipe_from_left(fraction);
+                    }
+                }
             }
             let shaped = effects.mask != Mask::None || border > 0.0;
             layers.push(Layer {
@@ -2958,6 +3008,37 @@ pub fn countdown_size(countdown: &Countdown) -> Option<(f32, f32)> {
             .map(|card| card.pixel_size())
             .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
     })
+}
+
+#[cfg(test)]
+mod wipe_tests {
+    use super::*;
+
+    #[test]
+    fn wipe_keeps_the_left_edge_fixed_and_clips_texture_region() {
+        let mut layer = Layer::at(LayerContent::Color(0), 120.0, 40.0, 200.0, 80.0, 1.0);
+        layer.region = [0.2, 0.1, 0.8, 0.9];
+
+        layer.wipe_from_left(0.25);
+
+        assert_eq!((layer.x, layer.w), (120.0, 50.0));
+        assert_eq!(
+            (layer.region[0], layer.region[1], layer.region[3]),
+            (0.2, 0.1, 0.9)
+        );
+        assert!((layer.region[2] - 0.35).abs() < 0.0001);
+    }
+
+    #[test]
+    fn wipe_fades_the_shadow_with_the_revealed_area() {
+        let mut layer = Layer::at(LayerContent::Color(0), 0.0, 0.0, 100.0, 100.0, 0.8);
+        layer.fx.shadow = Some((10.0, 0.5));
+
+        layer.wipe_from_left(0.25);
+
+        assert_eq!(layer.opacity, 0.2);
+        assert_eq!(layer.w, 100.0);
+    }
 }
 
 #[cfg(test)]
