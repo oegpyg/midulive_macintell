@@ -47,6 +47,8 @@ Video sources (including replays) offer **Playback speed** in their properties: 
 
 Countdown source properties include **When finished → Go to scene** (**Acción al terminar → Ir a escena**). Select a destination to switch scenes automatically once the visible countdown in the active scene reaches zero, using the configured scene transition. The default is **No action**. Paused, reset or hidden countdowns do not trigger a switch. If several finish together, the first eligible source in scene order wins; deleted destinations are logged and ignored.
 
+Drag scenes up or down in the **Scenes** list to reorder them. The active scene stays unchanged; the saved order also determines scene-number shortcuts and next/previous navigation. Reordering supports undo and redo.
+
 ## Light by design
 
 Midulive vs OBS Studio, streaming the same scene (4K screen, 4K camera, microphone and a web overlay):

@@ -1,6 +1,6 @@
 //! Deshacer y rehacer, copiar y pegar, y columnas redimensionables del panel inferior.
 
-use super::{frame, open, test_config};
+use super::{frame, open, open_shell, test_config};
 use crate::config::{MouseAction, MouseBinding, SourceKind, SourceTransitionKind};
 use crate::ui::test_support;
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
@@ -239,6 +239,83 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
 
         m.remove_mouse_button(4, cx);
         assert!(m.config.mouse_buttons.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn scenes_reorder_by_dragging_without_switching_the_active_scene(cx: &mut TestAppContext) {
+    let mut config = test_config();
+    config.scenes = ["Uno", "Dos", "Tres"]
+        .map(crate::config::Scene::new)
+        .to_vec();
+    let ids = config
+        .scenes
+        .iter()
+        .map(|scene| scene.id)
+        .collect::<Vec<_>>();
+    config.active_scene = ids[1];
+    let (handle, shell) = open_shell(cx, config);
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    let selected = main.update(cx, |m, cx| {
+        m.add_source("Fondo".into(), SourceKind::Color { rgb: 0 }, cx)
+    });
+    let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let order = |cx: &gpui_kit::VisualTestContext| {
+        main.read_with(cx, |m, _| {
+            m.config
+                .scenes
+                .iter()
+                .map(|scene| scene.id)
+                .collect::<Vec<_>>()
+        })
+    };
+    let drag = |cx: &mut gpui_kit::VisualTestContext, from: usize, to: usize| {
+        cx.update(frame);
+        let start = cx
+            .debug_bounds(format!("scene-row-{from}").leak())
+            .unwrap()
+            .center();
+        let end = cx
+            .debug_bounds(format!("scene-row-{to}").leak())
+            .unwrap()
+            .center();
+        let none = gpui_kit::Modifiers::none();
+        cx.simulate_mouse_down(start, gpui_kit::MouseButton::Left, none);
+        for step in 1..=4 {
+            let at = gpui_kit::point(start.x, start.y + (end.y - start.y) * step as f32 / 4.0);
+            cx.simulate_mouse_move(at, gpui_kit::MouseButton::Left, none);
+        }
+        cx.simulate_mouse_up(end, gpui_kit::MouseButton::Left, none);
+    };
+    drag(&mut cx, 2, 0);
+    assert_eq!(order(&cx), [ids[2], ids[0], ids[1]]);
+    main.read_with(&cx, |m, _| {
+        assert_eq!(m.config.active_scene, ids[1]);
+        assert_eq!(m.selected, Some(selected));
+    });
+    drag(&mut cx, 0, 1);
+    assert_eq!(order(&cx), [ids[0], ids[2], ids[1]]);
+    main.update(&mut cx, |m, cx| {
+        assert_eq!(m.config.active_scene, ids[1]);
+        assert_eq!(m.selected, Some(selected));
+        m.undo(cx);
+    });
+    assert_eq!(order(&cx), [ids[2], ids[0], ids[1]]);
+    main.update(&mut cx, |m, cx| m.redo(cx));
+    assert_eq!(order(&cx), [ids[0], ids[2], ids[1]]);
+    main.update(&mut cx, |m, _| {
+        m.save_now();
+        let restored = crate::config::Config::load();
+        assert_eq!(
+            restored
+                .scenes
+                .iter()
+                .map(|scene| scene.id)
+                .collect::<Vec<_>>(),
+            [ids[0], ids[2], ids[1]]
+        );
+        assert_eq!(restored.active_scene, ids[1]);
+        m.engine.shutdown();
     });
 }
 
