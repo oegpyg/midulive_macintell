@@ -67,6 +67,27 @@ impl Enhanced {
     pub(super) fn uses_vertical(&self) -> bool {
         self.canvases[1].is_some()
     }
+
+    pub(super) fn replay_config(&self) -> Option<(StreamInfo, KeyframeRequester)> {
+        let track = self.tracks.first()?;
+        let encoder = Arc::downgrade(&track.encoder);
+        let requester = Arc::new(move |_, need| {
+            if let Some(encoder) = encoder.upgrade() {
+                encoder.request(need);
+            }
+        });
+        Some((
+            StreamInfo {
+                width: track.width,
+                height: track.height,
+                fps: (self.config.video.fps / track.divisor).max(1),
+                video_kbps: track.kbps,
+                audio_kbps: self.config.output.audio_bitrate_kbps,
+                hevc: track.kind.is_hevc(),
+            },
+            requester,
+        ))
+    }
 }
 
 impl Session {
@@ -391,6 +412,7 @@ impl Engine {
         if vertical_changed {
             self.inner.sync_captures();
         }
+        self.sync_replay_buffer();
         self.inner.scene_version.fetch_add(1, Ordering::Release);
         Ok(())
     }

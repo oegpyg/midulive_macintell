@@ -28,10 +28,20 @@
 - **Twitch and YouTube built in**: sign in and the stream key sets itself. Both chats in one panel, stream title and category without leaving the app, Twitch Enhanced Broadcasting.
 - **Sources**: screen, window, camera, mic, images, video, text, countdowns, web pages and on-screen chat; choose a cut, fade, slide or horizontal wipe and set a duration for each source when showing or hiding it. The wipe reveals left-to-right when showing and hides right-to-left without moving the source. Scenes also support cut, fade and fade-to-black transitions.
 - **Camera background removal** without a green screen, using Vision (and the Neural Engine on Apple Silicon).
-- **Recording** to MP4 straight from the stream, no second encode. The file stays playable even if your Mac loses power.
+- **Recording** to MP4 straight from the stream, no second encode. The file stays playable even if your Mac loses power. Instant replay keeps a configurable recent segment and adds it to the active scene as a video source. Toggle **Replay buffer** in the controls panel or **Settings → Recording → Instant replay** without stopping the stream or recording; the choice is saved. You can also change its duration (1–60 seconds) while live: the segment closes at the next keyframe after reaching the new duration. Re-enabling starts a fresh buffer and does not delete saved clips.
 - **Built for long streams**: adaptive bitrate when your upload struggles, and cameras, mics and captures that recover by themselves.
 - **Updates itself**: when a new version is out, an **Update** button shows up in the title bar. One click downloads it, checks it's signed and notarized, and restarts Midulive on it, showing what's new since the version you had. Never in the middle of a stream.
 - In **English and Spanish**.
+
+### Save highlights
+
+Regular recordings are named `PadelGuarani YYYY-MM-DD HH-MM-SS.mp4`; a numeric suffix avoids overwriting an existing file.
+
+Enable **Replay buffer**, then start streaming or recording. Once a segment is ready, click **Save highlight** (**Guardar repetición** in Spanish) in the top bar or **Controls** to keep it permanently in the recordings folder as `PadelGuarani Highlight … .mp4`, without changing the current scene. Each click saves a separate file; rotating or disabling the buffer does not delete these clips. Click the saved notification to reveal the file in Finder. Later, add the saved clips as video sources to a summary scene. **Replay** remains a separate action that saves a clip and adds or updates the replay source in the active scene.
+
+New replay sources loop automatically. To disable this, open the replay source's properties and turn off **Playback → Loop** (**Reproducción → Repetir en bucle**). Replacing the clip with another replay preserves the loop and mute settings.
+
+While a replay source is visible, a red **REPLAY** badge appears at the top-right of its video in both preview and program output (stream/recording). The badge follows the video's position, size and opacity and disappears with the source; saved highlight files are not modified.
 
 ## Light by design
 

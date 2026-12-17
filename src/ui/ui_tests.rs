@@ -1050,6 +1050,147 @@ fn renders_twitch_enhanced_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestAppContext) {
+    use std::time::{Duration, Instant};
+
+    let files = tempfile::tempdir().unwrap();
+    let mut config = test_config();
+    config.video.width = 320;
+    config.video.height = 180;
+    config.output.encoder = crate::config::EncoderKind::H264Software;
+    config.output.record_quality = crate::config::RecordQuality::SameAsStream;
+    config.output.record_dir = files.path().to_string_lossy().into_owned();
+    config.output.replay_buffer_seconds = 1;
+    config.output.keyframe_interval_sec = 1;
+    let (handle, shell) = open_shell(cx, config);
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    let scenes = main.read_with(cx, |m, _| m.config.scenes.clone());
+    let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    assert!(cx.debug_bounds("save-highlight").is_some());
+    let button = cx
+        .debug_bounds("top-save-highlight")
+        .expect("botón de guardar en la barra superior");
+    assert!(f32::from(button.top()) < 60., "{button:?}");
+    cx.simulate_click(button.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_dir(files.path()).unwrap().count(), 0);
+    main.update(&mut cx, |m, _| {
+        m.engine.start_record(&m.config).unwrap();
+    });
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while !main.read_with(&cx, |m, _| m.engine.stats().replay_ready) {
+        assert!(Instant::now() < deadline, "buffer no disponible a tiempo");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    main.update(&mut cx, |m, cx| {
+        m.stats = m.engine.stats();
+        cx.notify();
+    });
+    cx.update(|window, cx| frame(window, cx));
+    let button = cx
+        .debug_bounds("top-save-highlight")
+        .expect("botón de guardar en la barra superior");
+    cx.simulate_click(button.center(), gpui_kit::Modifiers::default());
+    cx.run_until_parked();
+    let highlights: Vec<_> = std::fs::read_dir(files.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("PadelGuarani Highlight ")
+        })
+        .collect();
+    assert_eq!(highlights.len(), 1);
+    main.read_with(&cx, |m, _| {
+        assert_eq!(m.config.scenes, scenes);
+        assert!(m.engine.is_recording());
+    });
+    cx.update(|window, cx| {
+        main.update(cx, |m, cx| m.save_replay(window, cx));
+    });
+    cx.run_until_parked();
+    let replay_id = main.update(&mut cx, |m, cx| {
+        let id = m.selected.expect("fuente de replay seleccionada");
+        let source = m.source_mut(id).unwrap();
+        let SourceKind::Video { looping, muted, .. } = &mut source.kind else {
+            panic!("el replay debe ser una fuente de vídeo");
+        };
+        assert!(
+            *looping,
+            "la repetición nueva se reproduce en bucle por defecto"
+        );
+        *looping = false;
+        *muted = true;
+        m.scene_changed(cx);
+        id
+    });
+    cx.update(|window, cx| {
+        main.update(cx, |m, cx| m.save_replay(window, cx));
+    });
+    cx.run_until_parked();
+    main.read_with(&cx, |m, _| {
+        assert_eq!(m.selected, Some(replay_id));
+        assert!(matches!(
+            &m.source(replay_id).unwrap().kind,
+            SourceKind::Video {
+                looping: false,
+                muted: true,
+                ..
+            }
+        ));
+    });
+    main.update(&mut cx, |m, cx| {
+        m.set_replay_buffer_enabled(false, cx);
+        m.engine.shutdown();
+        m.engine.wait_for_outputs();
+    });
+    assert!(highlights[0].metadata().unwrap().len() > 0);
+    cx.update(|window, cx| frame(window, cx));
+    assert!(cx.debug_bounds("save-highlight").is_none());
+    assert!(cx.debug_bounds("top-save-highlight").is_none());
+}
+
+#[gpui_kit::test]
+fn replay_buffer_seconds_are_editable_while_recording(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let mut config = test_config();
+    config.video.width = 320;
+    config.video.height = 180;
+    config.output.encoder = crate::config::EncoderKind::H264Software;
+    config.output.record_quality = crate::config::RecordQuality::SameAsStream;
+    config.output.record_dir = files.path().to_string_lossy().into_owned();
+    let (handle, shell) = open_shell(cx, config);
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    main.update(cx, |m, _| {
+        m.engine.start_record(&m.config).unwrap();
+        m.stats = m.engine.stats();
+    });
+    cx.update_window(handle, |_, window, cx| {
+        main.update(cx, |m, cx| settings::open_tab(m, 4, window, cx));
+        frame(window, cx);
+    })
+    .unwrap();
+    let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let input = cx
+        .debug_bounds("replay-buffer-seconds")
+        .expect("campo de duración del replay");
+    assert!(f32::from(input.size.width) >= 100., "{input:?}");
+    cx.simulate_click(input.center(), gpui_kit::Modifiers::default());
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("12");
+    main.read_with(&cx, |m, _| {
+        assert_eq!(m.config.output.replay_buffer_seconds, 12);
+        assert!(m.engine.is_recording());
+    });
+    main.update(&mut cx, |m, _| {
+        m.engine.shutdown();
+        m.engine.wait_for_outputs();
+    });
+}
+
+#[gpui_kit::test]
 fn youtube_client_is_set_from_settings(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
     cx.update_window(handle, |_, window, cx| {

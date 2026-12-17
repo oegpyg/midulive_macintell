@@ -1230,11 +1230,47 @@ impl Compositor {
                     fade: None,
                 },
             });
+            if source.kind.is_instant_replay() {
+                self.compose_replay_badge(source, (x, y, w, h), wipe, &mut layers);
+            }
         }
         // Con la animación acabada, esto ya es su estado final.
         self.chat_settling &= self.chat_animating();
         self.alert.settling &= self.alert.animating(self.clock);
         layers
+    }
+
+    fn compose_replay_badge(
+        &mut self,
+        source: &Source,
+        (x, y, w, h): (f32, f32, f32, f32),
+        wipe: Option<f32>,
+        layers: &mut Vec<Layer>,
+    ) {
+        let Some(card) = self.cached(source, ImageDetail::Static, |this| {
+            appkit_text(|| this.rasterize_card_pooled(&replay_card()?))
+        }) else {
+            return;
+        };
+        let scale = (w / 1920.0).min(h / 1080.0);
+        let margin = 24.0 * scale;
+        let (bw, bh) = (
+            card.buffer.width() as f32 * scale,
+            card.buffer.height() as f32 * scale,
+        );
+        let mut badge = Layer::at(
+            LayerContent::Frame(LayerFrame::Raster(card)),
+            x + w - margin - bw,
+            y + margin,
+            bw,
+            bh,
+            source.opacity,
+        );
+        if let Some(fraction) = wipe {
+            let visible = (x + w * fraction.clamp(0.0, 1.0) - badge.x).clamp(0.0, bw);
+            badge.wipe_from_left(visible / bw);
+        }
+        layers.push(badge);
     }
 
     fn cached(
@@ -2394,6 +2430,25 @@ fn line_block(text: &str, font: &LineFont, rgb: u32) -> Option<TextBlock> {
 fn text_card(text: &str, size: f32, rgb: u32) -> Option<Card> {
     let font = NSFont::boldSystemFontOfSize(size.clamp(4.0, 2000.0) as f64);
     text_block(text, &font, rgb).map(Card::text)
+}
+
+fn replay_card() -> Option<Card> {
+    let block = text_block("REPLAY", &NSFont::boldSystemFontOfSize(32.0), 0xffffff)?;
+    let extent = block.extent;
+    let size = (
+        extent.size.width.ceil() + 24.0,
+        extent.size.height.ceil() + 12.0,
+    );
+    Some(Card {
+        size,
+        fills: vec![Fill::whole(size, 0xd71920, 1.0, 6.0)],
+        images: Vec::new(),
+        texts: vec![(
+            block,
+            CGPoint::new(12.0 - extent.origin.x, 6.0 - extent.origin.y),
+        )],
+        shadow: 0.0,
+    })
 }
 
 /// Contexto de mapa de bits BGRA premultiplicado (el formato de las fuentes).
@@ -3564,6 +3619,88 @@ mod core_image_parity {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    #[test]
+    fn replay_badge_is_red_at_top_right_and_follows_source_visibility() {
+        objc2::rc::autoreleasepool(|_| {
+            let pool =
+                BufferPool::new(320, 180, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).unwrap();
+            let mut buffer = pool.next_mut().unwrap();
+            {
+                let mut lock = buffer.lock().unwrap();
+                let plane = lock.plane_mut(0).unwrap();
+                for y in 0..plane.height {
+                    for pixel in plane.data[y * plane.stride..][..320 * 4].chunks_exact_mut(4) {
+                        pixel.copy_from_slice(&[0, 0, 0, 255]);
+                    }
+                }
+            }
+            let video = buffer.into_shared();
+            let frame_for = |_| {
+                Some(SourceFrame {
+                    frame: video.clone(),
+                    stamp: 1,
+                    person: None,
+                })
+            };
+            let mut comp = Compositor::new(MetalResources::prepare().expect("Metal"));
+            comp.set_canvas(1280, 720);
+            let mut scene = Scene::new("Replay");
+            let mut source = Source::new(
+                "Replay",
+                SourceKind::Video {
+                    path: "/tmp/PadelGuarani Replay 2026-12-16.mp4".into(),
+                    looping: true,
+                    muted: false,
+                },
+                (1280, 720),
+            );
+            source.set_rect((40.0, 30.0, 960.0, 540.0));
+            scene.sources.push(source);
+            let layers = comp.compose(&scene, frame_for);
+            assert_eq!(layers.len(), 2);
+            let badge = &layers[1];
+            assert!(badge.x > 40.0 + 960.0 / 2.0);
+            assert!((badge.x + badge.w - 988.0).abs() < 0.01);
+            assert_eq!(badge.y, 42.0);
+            let LayerContent::Frame(LayerFrame::Raster(card)) = &badge.content else {
+                panic!("etiqueta rasterizada");
+            };
+            let lock = card.buffer.lock_read().unwrap();
+            let plane = lock.plane(0).unwrap();
+            let mut red = false;
+            let mut white = false;
+            for y in 0..plane.height {
+                for pixel in plane.row(y, card.buffer.width() * 4).chunks_exact(4) {
+                    red |= pixel[2] > 180 && pixel[1] < 60 && pixel[0] < 60;
+                    white |= pixel[..3].iter().all(|channel| *channel > 240);
+                }
+            }
+            assert!(red && white, "fondo rojo y texto blanco");
+            drop(lock);
+            let px = (badge.x + badge.w / 2.0) as usize;
+            let py = (badge.y + badge.h / 2.0) as usize;
+            for target in [Target::Program, Target::Preview(1280, 720)] {
+                let with_badge = nv12_pixels(&comp.render(&layers, target).unwrap());
+                let without_badge = nv12_pixels(&comp.render(&layers[..1], target).unwrap());
+                assert!(with_badge[py * 1280 + px] > without_badge[py * 1280 + px]);
+            }
+            scene.sources[0].set_rect((200.0, 100.0, 480.0, 270.0));
+            scene.sources[0].opacity = 0.5;
+            let smaller = comp.compose(&scene, frame_for);
+            assert_eq!(smaller[1].w, badge.w / 2.0);
+            assert_eq!(smaller[1].y, 106.0);
+            assert_eq!(smaller[1].opacity, 0.5);
+            scene.sources[0].visible = false;
+            assert!(comp.compose(&scene, frame_for).is_empty());
+            scene.sources[0].visible = true;
+            assert!(comp.compose(&scene, |_| None).is_empty());
+            if let SourceKind::Video { path, .. } = &mut scene.sources[0].kind {
+                *path = "/tmp/PadelGuarani Highlight 2026-12-16.mp4".into();
+            }
+            assert_eq!(comp.compose(&scene, frame_for).len(), 1);
+        });
+    }
 
     fn nv12_pixels(frame: &PixelBuffer) -> Vec<u8> {
         let mut bytes = Vec::new();

@@ -378,6 +378,8 @@ impl MainView {
             stats.streaming || stats.recording || self.stats.streaming || self.stats.recording;
         let changed = stats.streaming != self.stats.streaming
             || stats.recording != self.stats.recording
+            || stats.replay_ready != self.stats.replay_ready
+            || stats.replay_error != self.stats.replay_error
             || stats.frames_failed != self.stats.frames_failed
             || mics != self.mics
             || default_mic != self.default_mic
@@ -1797,6 +1799,104 @@ impl MainView {
         cx.notify();
     }
 
+    pub fn set_replay_buffer_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.config.output.replay_buffer_enabled = enabled;
+        self.engine.set_replay_buffer_enabled(enabled);
+        self.stats = self.engine.stats();
+        self.settings_changed(cx);
+    }
+
+    pub fn save_replay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let engine = self.engine.clone();
+        let dir = self.config.output.record_dir.clone();
+        let saving = cx.background_spawn(async move { engine.save_replay(&dir) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = saving.await;
+            this.update_in(cx, |m, window, cx| match result {
+                Ok(path) => {
+                    let id = if let Some(source) = m
+                        .config
+                        .active_scene_mut()
+                        .sources
+                        .iter_mut()
+                        .find(|source| source.kind.is_instant_replay())
+                    {
+                        if let SourceKind::Video { path: current, .. } = &mut source.kind {
+                            *current = path.to_string_lossy().to_string();
+                        }
+                        source.visible = true;
+                        source.id
+                    } else {
+                        let source = m.config.new_source(
+                            tr("Repetición instantánea", "Instant Replay"),
+                            SourceKind::Video {
+                                path: path.to_string_lossy().to_string(),
+                                looping: true,
+                                muted: false,
+                            },
+                        );
+                        let id = source.id;
+                        m.config.active_scene_mut().sources.push(source);
+                        id
+                    };
+                    m.selected = Some(id);
+                    m.scene_changed(cx);
+                    let reveal = path.clone();
+                    window.push_notification(
+                        Notification::success(
+                            path.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .to_string(),
+                        )
+                        .title(tr("Replay añadido a la escena", "Replay added to scene"))
+                        .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+                        cx,
+                    );
+                }
+                Err(error) => {
+                    window.push_notification(
+                        Notification::error(format!("{error:#}"))
+                            .title(tr("No se pudo guardar el replay", "Couldn't save replay")),
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn save_highlight(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let engine = self.engine.clone();
+        let dir = self.config.output.record_dir.clone();
+        let saving = cx.background_spawn(async move { engine.save_highlight(&dir) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = saving.await;
+            this.update_in(cx, |_, window, cx| match result {
+                Ok(path) => {
+                    window.push_notification(
+                        Notification::success(path.to_string_lossy().to_string())
+                            .title(tr("Highlight guardado", "Highlight saved"))
+                            .on_click(move |_, _, cx| cx.reveal_path(&path)),
+                        cx,
+                    );
+                }
+                Err(error) => {
+                    window.push_notification(
+                        Notification::error(format!("{error:#}")).title(tr(
+                            "No se pudo guardar el highlight",
+                            "Couldn't save highlight",
+                        )),
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Simula un arrastre completo en el preview (coordenadas de lienzo).
     #[cfg(test)]
     pub fn test_drag(
@@ -2453,6 +2553,34 @@ impl Render for TopBar {
                     .gap_2()
                     .pr_3()
                     .children(super::update::button(&m.updater, m.is_live(), cx))
+                    .when(m.config.output.replay_buffer_enabled, |el| {
+                        el.child(own_clicks(
+                            div()
+                                .debug_selector(|| "top-save-highlight".into())
+                                .child(
+                                    Button::new("top-save-highlight")
+                                        .small()
+                                        .outline()
+                                        .icon(AppIcon::Star.icon())
+                                        .label(tr("Guardar repetición", "Save highlight"))
+                                        .tooltip(if stats.replay_ready {
+                                            tr(
+                                                "Guarda un vídeo permanente sin añadirlo a la escena",
+                                                "Saves a permanent video without adding it to the scene",
+                                            )
+                                        } else {
+                                            tr(
+                                                "Esperando un segmento completo del buffer",
+                                                "Waiting for a completed buffer segment",
+                                            )
+                                        })
+                                        .disabled(!stats.replay_ready)
+                                        .on_click(on(&main, |m, _: &ClickEvent, window, cx| {
+                                            m.save_highlight(window, cx);
+                                        })),
+                                ),
+                        ))
+                    })
                     .when(stats.streaming, |el| {
                         el.child(badge(
                             trf!("EN VIVO  {}", "LIVE  {}", format_clock(stats.stream_secs)),
@@ -4854,6 +4982,7 @@ impl Dock {
         let theme = cx.theme();
         let streaming = m.stats.streaming;
         let recording = m.stats.recording;
+        let replay_error = m.stats.replay_error.as_deref();
         let active = m
             .config
             .destinations
@@ -4896,6 +5025,63 @@ impl Dock {
             .map(|b| if recording { b.danger() } else { b.outline() })
             .on_click(on(main, |m, _: &ClickEvent, window, cx| {
                 m.toggle_record(window, cx)
+            }));
+        let replay = Button::new("save-replay")
+            .w_full()
+            .small()
+            .outline()
+            .icon(AppIcon::RotateCcw.icon())
+            .label(if m.stats.replay_ready {
+                trf!(
+                    "Replay · {} s",
+                    "Replay · {} s",
+                    m.config.output.replay_buffer_seconds
+                )
+            } else if replay_error.is_some() {
+                tr("Replay no disponible", "Replay unavailable").to_string()
+            } else {
+                tr("Preparando replay…", "Preparing replay…").to_string()
+            })
+            .tooltip(replay_error.map_or_else(
+                || {
+                    tr(
+                        "Guarda el último segmento y lo añade como fuente de vídeo a la escena",
+                        "Saves the latest segment and adds it as a video source to the scene",
+                    )
+                    .to_string()
+                },
+                |error| format!("{error}"),
+            ))
+            .disabled(!m.stats.replay_ready)
+            .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                m.save_replay(window, cx)
+            }));
+        let highlight = Button::new("save-highlight")
+            .w_full()
+            .small()
+            .outline()
+            .icon(AppIcon::Star.icon())
+            .label(tr("Guardar repetición", "Save highlight"))
+            .tooltip(
+                replay_error
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        if m.stats.replay_ready {
+                            tr(
+                                "Guarda el último segmento en la carpeta de grabaciones sin cambiar la escena. El clip no se borra al renovar el buffer.",
+                                "Saves the latest segment in the recordings folder without changing the scene. The clip is kept when the buffer rotates.",
+                            )
+                        } else if streaming || recording {
+                            tr("Esperando un segmento completo del buffer", "Waiting for a completed buffer segment")
+                        } else {
+                            tr("Inicia una emisión o grabación para llenar el buffer", "Start streaming or recording to fill the buffer")
+                        }
+                        .to_string()
+                    }),
+            )
+            .disabled(!m.stats.replay_ready)
+            .on_click(on(main, |m, _: &ClickEvent, window, cx| {
+                m.save_highlight(window, cx);
             }));
         let summary = format!(
             "{} · {} kbps · AAC {} kbps",
@@ -5024,6 +5210,35 @@ impl Dock {
                 )
             })
             .child(record)
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_sm()
+                            .child(tr("Buffer de replay", "Replay buffer")),
+                    )
+                    .child(
+                        Switch::new("replay-buffer-enabled")
+                            .checked(m.config.output.replay_buffer_enabled)
+                            .on_change(on(main, |m, enabled: &bool, _, cx| {
+                                m.set_replay_buffer_enabled(*enabled, cx);
+                            })),
+                    ),
+            )
+            .when(m.config.output.replay_buffer_enabled, |body| {
+                body.child(
+                    div()
+                        .w_full()
+                        .debug_selector(|| "save-highlight".into())
+                        .child(highlight),
+                )
+            })
+            .when(
+                (streaming || recording) && m.config.output.replay_buffer_enabled,
+                |body| body.child(replay),
+            )
             .child(
                 div()
                     .w_full()

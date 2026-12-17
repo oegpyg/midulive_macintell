@@ -15,7 +15,7 @@ use super::media::VideoControl;
 use super::output::{
     BroadcastOptions, Broadcaster, DestState, Headers, OutputWorkers, QueueSample,
 };
-use super::recorder::Recorder;
+use super::recorder::{Recorder, ReplayBuffer};
 use super::segment::Segmenter;
 use super::sys::PixelBuffer;
 use super::video_encoder::{
@@ -27,7 +27,7 @@ use crate::config::{
     TransitionSettings, VideoSettings,
 };
 use crate::i18n::tr;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use parking_lot::{Mutex, RwLock};
 use std::any::Any;
 use std::collections::HashMap;
@@ -48,6 +48,7 @@ struct Hub {
     headers: Mutex<Headers>,
     broadcaster: RwLock<Option<Broadcaster>>,
     recorder: RwLock<Option<Recorder>>,
+    replay_buffer: RwLock<Option<ReplayBuffer>>,
 }
 
 impl Hub {
@@ -80,10 +81,40 @@ impl Hub {
         if let Some(r) = self.recorder.read().as_ref() {
             r.push(pkt);
         }
+        if let Some(replay) = self.replay_buffer.write().as_mut() {
+            replay.push(pkt);
+        }
     }
 
     fn idle(&self) -> bool {
-        self.broadcaster.read().is_none() && self.recorder.read().is_none()
+        self.broadcaster.read().is_none()
+            && self.recorder.read().is_none()
+            && self.replay_buffer.read().is_none()
+    }
+
+    fn replay_ready(&self) -> bool {
+        self.replay_buffer
+            .write()
+            .as_mut()
+            .is_some_and(ReplayBuffer::is_ready)
+    }
+
+    fn replay_error(&self) -> Option<String> {
+        self.replay_buffer
+            .write()
+            .as_mut()
+            .and_then(ReplayBuffer::error)
+    }
+
+    fn save_replay(&self, dir: &str, prefix: &str) -> Result<PathBuf> {
+        self.replay_buffer
+            .write()
+            .as_mut()
+            .context(tr(
+                "El buffer de replay no está activo",
+                "The replay buffer is not active",
+            ))?
+            .save_latest(dir, prefix)
     }
 
     /// Tras instalar un reparto o una grabación con una copia de las cabeceras:
@@ -100,6 +131,9 @@ impl Hub {
             for pkt in headers.video.iter().chain(&headers.audio) {
                 r.push(pkt);
             }
+        }
+        if let Some(replay) = self.replay_buffer.write().as_mut() {
+            replay.sync_headers(&headers);
         }
     }
 }
@@ -392,6 +426,8 @@ pub struct Stats {
     pub bitrates: Vec<CanvasBitrate>,
     pub record_bytes: u64,
     pub record_error: Option<String>,
+    pub replay_ready: bool,
+    pub replay_error: Option<String>,
     pub cpu_percent: f32,
     pub mem_mb: f32,
     pub cpu_system_available_percent: Option<f32>,
@@ -505,6 +541,7 @@ struct Inner {
     record_started: Mutex<Option<Instant>>,
     last_record_path: Mutex<Option<PathBuf>>,
     last_record_error: Mutex<Arc<Mutex<Option<String>>>>,
+    replay_buffer_error: Mutex<Option<String>>,
     render_fps_x100: AtomicU32,
     frames_lagged: AtomicU64,
     running: AtomicBool,
@@ -513,6 +550,9 @@ struct Inner {
     /// Con qué compone el compositor (lo actualiza su hilo).
     renderer: Mutex<Renderer>,
     enhanced: enhanced_session::Shared,
+    replay_buffer_seconds: AtomicU32,
+    replay_buffer_enabled: AtomicBool,
+    replay_buffer_sync: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -832,6 +872,7 @@ impl Engine {
             record_started: Mutex::new(None),
             last_record_path: Mutex::new(None),
             last_record_error: Default::default(),
+            replay_buffer_error: Mutex::new(None),
             render_fps_x100: AtomicU32::new(0),
             frames_lagged: AtomicU64::new(0),
             running: AtomicBool::new(true),
@@ -839,6 +880,9 @@ impl Engine {
             gpu: Mutex::new(GpuSampler::default()),
             renderer: Mutex::new(Renderer::Pending),
             enhanced: enhanced_session::Shared::default(),
+            replay_buffer_seconds: AtomicU32::new(config.output.replay_buffer_seconds.clamp(1, 60)),
+            replay_buffer_enabled: AtomicBool::new(config.output.replay_buffer_enabled),
+            replay_buffer_sync: Mutex::new(()),
         });
         // VideoToolbox puede tardar en aplicar un bitrate. El compositor sólo
         // avisa al hilo de control y nunca espera a que termine ese ajuste.
@@ -1379,6 +1423,7 @@ impl Engine {
 
     /// Suelta los lienzos que ya no emiten ni graban (y la sesión si no queda ninguno).
     fn end_idle_pipelines(&self) {
+        self.sync_replay_buffer();
         let mut guard = self.inner.session.lock();
         let Some(session) = guard.as_mut() else {
             return;
@@ -1400,6 +1445,143 @@ impl Engine {
         }
         self.inner.publish_encoders(guard.as_ref());
         self.inner.scene_version.fetch_add(1, Ordering::Release);
+    }
+
+    pub fn set_replay_buffer_enabled(&self, enabled: bool) {
+        self.inner
+            .replay_buffer_enabled
+            .store(enabled, Ordering::Relaxed);
+        self.end_idle_pipelines();
+    }
+
+    pub fn set_replay_buffer_seconds(&self, seconds: u32) {
+        let _sync = self.inner.replay_buffer_sync.lock();
+        let seconds = seconds.clamp(1, 60);
+        self.inner
+            .replay_buffer_seconds
+            .store(seconds, Ordering::Relaxed);
+        let guard = self.inner.session.lock();
+        if let Some(session) = guard.as_ref() {
+            for hub in session
+                .pipelines
+                .iter()
+                .flatten()
+                .map(|pipeline| &pipeline.hub)
+                .chain(session.recording.iter().map(|pipeline| &pipeline.hub))
+                .chain(session.enhanced.iter().map(|enhanced| &enhanced.hub))
+            {
+                if let Some(buffer) = hub.replay_buffer.write().as_mut() {
+                    buffer.set_duration(seconds);
+                }
+            }
+        }
+    }
+
+    fn sync_replay_buffer(&self) {
+        let _sync = self.inner.replay_buffer_sync.lock();
+        let enabled = self.inner.replay_buffer_enabled.load(Ordering::Relaxed);
+        let streaming = enabled && self.is_streaming();
+        let recording = enabled && self.is_recording();
+        let seconds = self.inner.replay_buffer_seconds.load(Ordering::Relaxed);
+        let (hubs, target) = {
+            let guard = self.inner.session.lock();
+            let Some(session) = guard.as_ref() else {
+                *self.inner.replay_buffer_error.lock() = None;
+                return;
+            };
+            let mut hubs: Vec<Arc<Hub>> = session
+                .pipelines
+                .iter()
+                .flatten()
+                .map(|pipeline| pipeline.hub.clone())
+                .chain(
+                    session
+                        .recording
+                        .iter()
+                        .map(|pipeline| pipeline.hub.clone()),
+                )
+                .collect();
+            if let Some(enhanced) = &session.enhanced {
+                hubs.push(enhanced.hub.clone());
+            }
+            let streaming_pipeline = streaming
+                .then(|| {
+                    session.pipelines[0]
+                        .as_ref()
+                        .filter(|pipeline| pipeline.hub.broadcaster.read().is_some())
+                        .or_else(|| {
+                            session
+                                .pipelines
+                                .iter()
+                                .flatten()
+                                .find(|pipeline| pipeline.hub.broadcaster.read().is_some())
+                        })
+                })
+                .flatten()
+                .map(|pipeline| {
+                    (
+                        pipeline.hub.clone(),
+                        pipeline.info.stream_info(),
+                        requester_for(&pipeline.encoder),
+                    )
+                })
+                .or_else(|| {
+                    streaming
+                        .then(|| {
+                            session.enhanced.as_ref().and_then(|enhanced| {
+                                enhanced.replay_config().map(|(info, requester)| {
+                                    (enhanced.hub.clone(), info, requester)
+                                })
+                            })
+                        })
+                        .flatten()
+                });
+            let recording_pipeline = recording
+                .then(|| session.recording.as_ref().or(session.pipelines[0].as_ref()))
+                .flatten()
+                .map(|pipeline| {
+                    (
+                        pipeline.hub.clone(),
+                        pipeline.info.stream_info(),
+                        requester_for(&pipeline.encoder),
+                    )
+                });
+            (hubs, streaming_pipeline.or(recording_pipeline))
+        };
+        let Some((hub, info, requester)) = target else {
+            for hub in hubs {
+                hub.replay_buffer.write().take();
+            }
+            *self.inner.replay_buffer_error.lock() = None;
+            return;
+        };
+        for other in hubs {
+            if !Arc::ptr_eq(&hub, &other) {
+                other.replay_buffer.write().take();
+            }
+        }
+        let mut replay = hub.replay_buffer.write();
+        if replay.is_none() {
+            match ReplayBuffer::start(
+                seconds,
+                info,
+                hub.headers.lock().clone(),
+                requester,
+                &self.inner.output_workers,
+            ) {
+                Ok(buffer) => {
+                    *replay = Some(buffer);
+                    *self.inner.replay_buffer_error.lock() = None;
+                }
+                Err(error) => {
+                    let error = format!("{error:#}");
+                    log::error!("No se pudo iniciar el buffer de replay: {error}");
+                    *self.inner.replay_buffer_error.lock() = Some(error);
+                }
+            }
+        } else {
+            *self.inner.replay_buffer_error.lock() = None;
+        }
     }
 
     /// Codificador propio de grabación (calidad independiente del directo).
@@ -1503,6 +1685,10 @@ impl Engine {
         if self.is_streaming() {
             return Ok(());
         }
+        self.inner.replay_buffer_seconds.store(
+            config.output.replay_buffer_seconds.clamp(1, 60),
+            Ordering::Relaxed,
+        );
         let destinations: Vec<_> = config
             .destinations
             .iter()
@@ -1564,6 +1750,7 @@ impl Engine {
             hub.sync_headers();
         }
         *self.inner.stream_started.lock() = Some(Instant::now());
+        self.sync_replay_buffer();
         self.inner.sync_captures();
         let names: Vec<&str> = destinations
             .iter()
@@ -1658,6 +1845,8 @@ impl Engine {
                 ));
             }
         }
+        drop(broadcaster);
+        self.sync_replay_buffer();
         Ok(())
     }
 
@@ -1766,6 +1955,10 @@ impl Engine {
         {
             return Ok(path);
         }
+        self.inner.replay_buffer_seconds.store(
+            config.output.replay_buffer_seconds.clamp(1, 60),
+            Ordering::Relaxed,
+        );
         let (hub, info, requester) = self.ensure_recording_pipeline(config)?;
         let headers = hub.headers.lock().clone();
         let result = Recorder::start(
@@ -1784,6 +1977,7 @@ impl Engine {
                 requester(None, KeyframeNeed::Now);
                 *self.inner.record_started.lock() = Some(Instant::now());
                 *self.inner.last_record_path.lock() = Some(path.clone());
+                self.sync_replay_buffer();
                 self.inner.sync_captures();
                 Ok(path)
             }
@@ -1861,6 +2055,10 @@ impl Engine {
                     current: pipeline.encoder.bitrate_kbps(),
                     target: pipeline.info.video_kbps,
                 });
+                stats.replay_ready |= pipeline.hub.replay_ready();
+                if stats.replay_error.is_none() {
+                    stats.replay_error = pipeline.hub.replay_error();
+                }
                 if let Some(b) = pipeline.hub.broadcaster.read().as_ref() {
                     stats.add_destinations(b);
                 }
@@ -1878,13 +2076,28 @@ impl Engine {
                     &recording.encoder,
                     Some(tr("Grabación", "Recording").into()),
                 );
+                stats.replay_ready |= recording.hub.replay_ready();
+                if stats.replay_error.is_none() {
+                    stats.replay_error = recording.hub.replay_error();
+                }
                 if let Some(r) = recording.hub.recorder.read().as_ref() {
                     stats.record_bytes = r.bytes.load(Ordering::Relaxed);
+                }
+            }
+            if let Some(enhanced) = &session.enhanced {
+                stats.replay_ready |= enhanced.hub.replay_ready();
+                if stats.replay_error.is_none() {
+                    stats.replay_error = enhanced.hub.replay_error();
                 }
             }
         }
         drop(session);
         stats.record_error = inner.last_record_error.lock().lock().clone();
+        stats.replay_error = inner
+            .replay_buffer_error
+            .lock()
+            .clone()
+            .or(stats.replay_error);
         let resources = inner.cpu.lock().sample();
         stats.cpu_percent = resources.cpu_percent;
         stats.mem_mb = resources.memory_mb;
@@ -1895,6 +2108,36 @@ impl Engine {
         let renderer = inner.renderer.lock().clone();
         stats.gpu = inner.gpu.lock().sample(&renderer);
         stats
+    }
+
+    pub fn save_replay(&self, dir: &str) -> Result<PathBuf> {
+        self.save_buffer_clip(dir, "PadelGuarani Replay")
+    }
+
+    pub fn save_highlight(&self, dir: &str) -> Result<PathBuf> {
+        self.save_buffer_clip(dir, "PadelGuarani Highlight")
+    }
+
+    fn save_buffer_clip(&self, dir: &str, prefix: &str) -> Result<PathBuf> {
+        let hub = {
+            let guard = self.inner.session.lock();
+            guard.as_ref().and_then(|session| {
+                session
+                    .pipelines
+                    .iter()
+                    .flatten()
+                    .map(|pipeline| &pipeline.hub)
+                    .chain(session.recording.iter().map(|pipeline| &pipeline.hub))
+                    .chain(session.enhanced.iter().map(|enhanced| &enhanced.hub))
+                    .find(|hub| hub.replay_buffer.read().is_some())
+                    .cloned()
+            })
+        }
+        .context(tr(
+            "El buffer de replay no está activo",
+            "The replay buffer is not active",
+        ))?;
+        hub.save_replay(dir, prefix)
     }
 
     pub fn wait_for_outputs(&self) {
@@ -3031,9 +3274,11 @@ fn recording_quality_uses_dedicated_high_bitrate_encoder_and_releases_cleanly() 
         cfg.output.record_dir = files.path().to_str().unwrap().to_owned();
         cfg.output.record_quality = RecordQuality::High;
         cfg.output.record_codec = codec;
+        cfg.output.replay_buffer_enabled = false;
 
         let (engine, _preview) = Engine::new(&cfg);
         let path = engine.start_record(&cfg).unwrap();
+        let hub;
         {
             let guard = engine.inner.session.lock();
             let session = guard.as_ref().unwrap();
@@ -3045,6 +3290,8 @@ fn recording_quality_uses_dedicated_high_bitrate_encoder_and_releases_cleanly() 
                 .recording
                 .as_ref()
                 .expect("codificador dedicado de grabación");
+            hub = rec.hub.clone();
+            assert!(hub.replay_buffer.read().is_none());
             assert_eq!(rec.kind, expected_kind);
             assert_eq!(rec.info.hevc, codec == RecordCodec::Hevc);
             assert_eq!(
@@ -3057,6 +3304,29 @@ fn recording_quality_uses_dedicated_high_bitrate_encoder_and_releases_cleanly() 
                 "el bitrate dinámico de red no debe degradar la grabación"
             );
         }
+        engine.set_replay_buffer_enabled(true);
+        assert!(hub.replay_buffer.read().is_some());
+        assert!(engine.stats().replay_error.is_none());
+        engine.set_replay_buffer_enabled(false);
+        assert!(hub.replay_buffer.read().is_none());
+        assert!(!engine.stats().replay_ready);
+        assert!(engine.is_recording());
+        assert_eq!(hub.recorder.read().as_ref().unwrap().path, path);
+        assert!(Arc::ptr_eq(
+            &engine
+                .inner
+                .session
+                .lock()
+                .as_ref()
+                .unwrap()
+                .recording
+                .as_ref()
+                .unwrap()
+                .hub,
+            &hub,
+        ));
+        engine.set_replay_buffer_enabled(true);
+        assert!(hub.replay_buffer.read().is_some());
         let stats = engine.stats();
         assert!(
             stats
@@ -3082,6 +3352,43 @@ fn recording_quality_uses_dedicated_high_bitrate_encoder_and_releases_cleanly() 
         assert!(path.metadata().unwrap().len() > 0);
         engine.shutdown();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn replay_buffer_switch_keeps_the_stream_running() {
+    use crate::config::Platform;
+    let mut config = Config::default();
+    config.audio.mic_enabled = false;
+    config.audio.system_enabled = false;
+    config.video.width = 320;
+    config.video.height = 180;
+    config.output.encoder = EncoderKind::H264Software;
+    config.output.replay_buffer_enabled = false;
+    let (port, _received) = fake_server();
+    let mut destination = Destination::new(Platform::Custom);
+    destination.server = format!("rtmp://127.0.0.1:{port}/live");
+    destination.key = "replay-switch".into();
+    destination.enabled = true;
+    config.destinations = vec![destination];
+    let (engine, _preview) = Engine::new(&config);
+    engine.start_stream(&config).unwrap();
+    let hub = engine.hub(Canvas::Main).unwrap();
+    assert!(hub.replay_buffer.read().is_none());
+    engine.set_replay_buffer_enabled(true);
+    assert!(hub.replay_buffer.read().is_some());
+    assert!(engine.stats().replay_error.is_none());
+    engine.set_replay_buffer_enabled(false);
+    assert!(hub.replay_buffer.read().is_none());
+    assert!(engine.is_streaming());
+    assert!(hub.broadcaster.read().is_some());
+    assert!(Arc::ptr_eq(&engine.hub(Canvas::Main).unwrap(), &hub));
+    engine.set_replay_buffer_enabled(true);
+    assert!(hub.replay_buffer.read().is_some());
+    engine.stop_stream();
+    assert!(hub.replay_buffer.read().is_none());
+    engine.shutdown();
+    engine.wait_for_outputs();
 }
 
 #[cfg(test)]

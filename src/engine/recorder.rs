@@ -7,11 +7,13 @@ use crate::i18n::tr;
 use anyhow::{Context, Result};
 use crossbeam_channel::{Sender, bounded};
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// Huecos reservados para cabeceras y audio cuando el disco va lento: el vídeo
 /// que no es keyframe se descarta antes de llenar del todo el canal.
@@ -42,6 +44,7 @@ pub struct Recorder {
     pub path: PathBuf,
     pub bytes: Arc<AtomicU64>,
     pub error: Arc<Mutex<Option<String>>>,
+    pub finished: Arc<AtomicBool>,
     pub dropped: AtomicU64,
     delivery: Arc<Mutex<RecorderDelivery>>,
 }
@@ -70,8 +73,14 @@ impl Recorder {
         let (tx, rx) = bounded::<MediaPacket>(RECORD_QUEUE_CAPACITY);
         let bytes = Arc::new(AtomicU64::new(0));
         let error = Arc::new(Mutex::new(None));
+        let finished = Arc::new(AtomicBool::new(false));
         let delivery = Arc::new(Mutex::new(RecorderDelivery::default()));
-        let (bytes2, error2, delivery2) = (bytes.clone(), error.clone(), delivery.clone());
+        let (bytes2, error2, finished2, delivery2) = (
+            bytes.clone(),
+            error.clone(),
+            finished.clone(),
+            delivery.clone(),
+        );
         let space_dir = PathBuf::from(dir);
         let worker = std::thread::Builder::new()
             .name("midulive-record".into())
@@ -135,6 +144,7 @@ impl Recorder {
                     log::error!("Grabación detenida: {e}");
                     *error2.lock() = Some(e.to_string());
                 }
+                finished2.store(true, Ordering::Release);
             })
             .context(tr(
                 "No se pudo iniciar el hilo de grabación",
@@ -146,6 +156,7 @@ impl Recorder {
             path,
             bytes,
             error,
+            finished,
             dropped: AtomicU64::new(0),
             delivery,
         })
@@ -202,6 +213,266 @@ impl Recorder {
     }
 }
 
+struct FinishedSegment {
+    path: PathBuf,
+    finished: Arc<AtomicBool>,
+    error: Arc<Mutex<Option<String>>>,
+}
+
+/// Mantiene un MP4 temporal en curso y conserva el último segmento finalizado.
+pub struct ReplayBuffer {
+    dir: PathBuf,
+    duration: Duration,
+    info: StreamInfo,
+    headers: Headers,
+    request_keyframe: super::video_encoder::KeyframeRequester,
+    workers: OutputWorkers,
+    current: Option<Recorder>,
+    segment_started: Option<Instant>,
+    pending: VecDeque<FinishedSegment>,
+    latest: Option<PathBuf>,
+    error: Option<String>,
+}
+
+impl ReplayBuffer {
+    pub fn start(
+        seconds: u32,
+        info: StreamInfo,
+        headers: Headers,
+        request_keyframe: super::video_encoder::KeyframeRequester,
+        workers: &OutputWorkers,
+    ) -> Result<Self> {
+        let dir = dirs::cache_dir()
+            .context(tr(
+                "No se encontró la caché del usuario",
+                "User cache directory not found",
+            ))?
+            .join("PadelGuarani")
+            .join("ReplayBuffer");
+        Self::start_in_dir(&dir, seconds, info, headers, request_keyframe, workers)
+    }
+
+    fn start_in_dir(
+        dir: &Path,
+        seconds: u32,
+        info: StreamInfo,
+        headers: Headers,
+        request_keyframe: super::video_encoder::KeyframeRequester,
+        workers: &OutputWorkers,
+    ) -> Result<Self> {
+        std::fs::create_dir_all(&dir).with_context(|| {
+            trf!(
+                "No se pudo crear la caché de replay en {}",
+                "Could not create replay cache at {}",
+                dir.display()
+            )
+        })?;
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file()
+                && entry.path().extension().is_some_and(|ext| ext == "mp4")
+            {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        let current = Self::new_segment(
+            dir,
+            info,
+            headers.clone(),
+            request_keyframe.clone(),
+            workers,
+        )?;
+        request_keyframe(None, super::video_encoder::KeyframeNeed::Now);
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            duration: Duration::from_secs(u64::from(seconds.clamp(1, 60))),
+            info,
+            headers,
+            request_keyframe,
+            workers: workers.clone(),
+            current: Some(current),
+            segment_started: None,
+            pending: VecDeque::new(),
+            latest: None,
+            error: None,
+        })
+    }
+
+    fn new_segment(
+        dir: &Path,
+        info: StreamInfo,
+        headers: Headers,
+        request_keyframe: super::video_encoder::KeyframeRequester,
+        workers: &OutputWorkers,
+    ) -> Result<Recorder> {
+        let dir = dir.to_string_lossy();
+        Recorder::start(&dir, info, headers, request_keyframe, workers)
+    }
+
+    pub fn push(&mut self, packet: &MediaPacket) {
+        self.collect_finished();
+        if self.error.is_some() {
+            return;
+        }
+        if packet.header {
+            self.headers.update(packet);
+        }
+        if packet.kind == PacketKind::Video && packet.keyframe && !packet.header {
+            match self.segment_started {
+                None => self.segment_started = Some(Instant::now()),
+                Some(started) if started.elapsed() >= self.duration => {
+                    if let Err(error) = self.rotate() {
+                        self.fail(format!("No se pudo rotar el buffer de replay: {error:#}"));
+                        return;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some(current) = &self.current {
+            current.push(packet);
+        }
+    }
+
+    pub fn sync_headers(&mut self, headers: &Headers) {
+        self.headers = headers.clone();
+        for packet in headers.video.iter().chain(&headers.audio) {
+            if let Some(current) = &self.current {
+                current.push(packet);
+            }
+        }
+    }
+
+    pub fn set_duration(&mut self, seconds: u32) {
+        self.duration = Duration::from_secs(u64::from(seconds.clamp(1, 60)));
+    }
+
+    fn rotate(&mut self) -> Result<()> {
+        let next = Self::new_segment(
+            &self.dir,
+            self.info,
+            self.headers.clone(),
+            self.request_keyframe.clone(),
+            &self.workers,
+        )?;
+        let previous = self
+            .current
+            .replace(next)
+            .context("Replay recorder was stopped")?;
+        self.pending.push_back(FinishedSegment {
+            path: previous.path.clone(),
+            finished: previous.finished.clone(),
+            error: previous.error.clone(),
+        });
+        drop(previous);
+        self.segment_started = Some(Instant::now());
+        Ok(())
+    }
+
+    fn collect_finished(&mut self) {
+        let mut failure = None;
+        while self
+            .pending
+            .front()
+            .is_some_and(|segment| segment.finished.load(Ordering::Acquire))
+        {
+            let segment = self.pending.pop_front().expect("front was present");
+            if let Some(error) = segment.error.lock().clone() {
+                log::error!("Falló un segmento del buffer de replay: {error}");
+                let _ = std::fs::remove_file(segment.path);
+                failure.get_or_insert(error);
+                continue;
+            }
+            if self.error.is_some() {
+                let _ = std::fs::remove_file(segment.path);
+                continue;
+            }
+            if let Some(previous) = self.latest.replace(segment.path) {
+                let _ = std::fs::remove_file(previous);
+            }
+        }
+        if let Some(error) = failure {
+            self.fail(error);
+        }
+    }
+
+    fn fail(&mut self, error: String) {
+        log::error!("Buffer de replay detenido: {error}");
+        self.error = Some(error);
+        if let Some(current) = self.current.take() {
+            self.pending.push_back(FinishedSegment {
+                path: current.path.clone(),
+                finished: current.finished.clone(),
+                error: current.error.clone(),
+            });
+            drop(current);
+        }
+    }
+
+    pub fn is_ready(&mut self) -> bool {
+        self.collect_finished();
+        self.latest.as_ref().is_some_and(|path| path.is_file())
+    }
+
+    pub fn error(&mut self) -> Option<String> {
+        self.collect_finished();
+        self.error.clone()
+    }
+
+    pub fn save_latest(&mut self, dir: &str, prefix: &str) -> Result<PathBuf> {
+        self.collect_finished();
+        let source = self
+            .latest
+            .as_ref()
+            .filter(|path| path.is_file())
+            .context(tr(
+                "El buffer de replay todavía se está preparando",
+                "The replay buffer is still filling",
+            ))?;
+        std::fs::create_dir_all(dir).with_context(|| {
+            trf!(
+                "No se pudo crear la carpeta {dir}",
+                "Could not create the folder {dir}"
+            )
+        })?;
+        let target = unique_path_with_prefix(Path::new(dir), prefix, "mp4");
+        if let Err(link_error) = std::fs::hard_link(source, &target) {
+            if let Err(copy_error) = std::fs::copy(source, &target) {
+                let _ = std::fs::remove_file(&target);
+                return Err(copy_error).with_context(|| {
+                    trf!(
+                        "No se pudo guardar el replay (falló el enlace: {link_error})",
+                        "Could not save replay clip (hard link failed: {link_error})"
+                    )
+                });
+            }
+        }
+        Ok(target)
+    }
+}
+
+impl Drop for ReplayBuffer {
+    fn drop(&mut self) {
+        let paths = self
+            .current
+            .iter()
+            .map(|recorder| &recorder.path)
+            .chain(self.pending.iter().map(|segment| &segment.path))
+            .chain(self.latest.iter())
+            .collect::<Vec<_>>();
+        for path in paths {
+            if let Err(error) = std::fs::remove_file(path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                log::warn!(
+                    "No se pudo eliminar el segmento temporal {}: {error}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
 /// Con menos espacio libre que esto se cierra la grabación (aún cabe su índice
 /// y el sistema, y el directo, siguen funcionando con el disco sin llenar).
 const MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -223,11 +494,15 @@ fn check_free_space(dir: &Path) -> std::io::Result<()> {
 }
 
 fn unique_path(dir: &Path, ext: &str) -> PathBuf {
+    unique_path_with_prefix(dir, "PadelGuarani", ext)
+}
+
+fn unique_path_with_prefix(dir: &Path, prefix: &str, ext: &str) -> PathBuf {
     let stamp = local_timestamp();
-    let mut path = dir.join(format!("Midulive {stamp}.{ext}"));
+    let mut path = dir.join(format!("{prefix} {stamp}.{ext}"));
     let mut n = 2;
     while path.exists() {
-        path = dir.join(format!("Midulive {stamp} ({n}).{ext}"));
+        path = dir.join(format!("{prefix} {stamp} ({n}).{ext}"));
         n += 1;
     }
     path
@@ -1054,6 +1329,85 @@ mod tests {
     }
 
     #[test]
+    fn replay_buffer_saves_the_last_completed_segment() {
+        let cache_dir = tempfile::tempdir().unwrap();
+        let output_dir = tempfile::tempdir().unwrap();
+        let info = StreamInfo {
+            width: 320,
+            height: 180,
+            fps: 30,
+            video_kbps: 1000,
+            audio_kbps: 128,
+            hevc: false,
+        };
+        let mut headers = Headers::default();
+        headers.update(&flv::video_sequence_header_track(
+            &[1, 0x64, 0, 0x1f, 0xff],
+            false,
+            0,
+        ));
+        headers.update(&flv::audio_sequence_header());
+        let workers = OutputWorkers::default();
+        let requester: super::super::video_encoder::KeyframeRequester = Arc::new(|_, _| {});
+        let mut buffer =
+            ReplayBuffer::start_in_dir(cache_dir.path(), 60, info, headers, requester, &workers)
+                .unwrap();
+        buffer.push(&flv::video_frame(&[0, 0, 0, 1, 0x65], true, 0, 0, false));
+        buffer.segment_started = Some(Instant::now() - Duration::from_secs(2));
+        buffer.push(&flv::video_frame(&[0, 0, 0, 1, 0x65], true, 1000, 0, false));
+        assert!(buffer.pending.is_empty());
+        buffer.set_duration(1);
+        buffer.push(&flv::video_frame(&[0, 0, 0, 1, 0x65], true, 2000, 0, false));
+        assert_eq!(buffer.pending.len(), 1);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !buffer.is_ready() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(buffer.is_ready());
+        let saved = buffer
+            .save_latest(output_dir.path().to_str().unwrap(), "PadelGuarani Replay")
+            .unwrap();
+        assert!(saved.is_file());
+        assert!(
+            saved
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("PadelGuarani Replay ")
+        );
+        let highlight = buffer
+            .save_latest(
+                output_dir.path().to_str().unwrap(),
+                "PadelGuarani Highlight",
+            )
+            .unwrap();
+        let second_highlight = buffer
+            .save_latest(
+                output_dir.path().to_str().unwrap(),
+                "PadelGuarani Highlight",
+            )
+            .unwrap();
+        assert_ne!(highlight, second_highlight);
+        let clip = std::fs::read(&highlight).unwrap();
+        assert!(!clip.is_empty());
+        buffer.segment_started = Some(Instant::now() - Duration::from_secs(2));
+        buffer.push(&flv::video_frame(&[0, 0, 0, 1, 0x65], true, 3000, 0, false));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !buffer.pending.is_empty() && Instant::now() < deadline {
+            buffer.collect_finished();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(buffer.pending.is_empty());
+
+        drop(buffer);
+        workers.wait();
+        assert_eq!(std::fs::read_dir(cache_dir.path()).unwrap().count(), 0);
+        assert_eq!(std::fs::read(highlight).unwrap(), clip);
+        assert_eq!(std::fs::read(second_highlight).unwrap(), clip);
+    }
+
+    #[test]
     fn mp4_preserves_audio_start_and_discontinuities() {
         let info = StreamInfo {
             width: 320,
@@ -1362,6 +1716,7 @@ mod tests {
             path: PathBuf::new(),
             bytes: Arc::default(),
             error: Arc::default(),
+            finished: Arc::default(),
             dropped: AtomicU64::new(0),
             delivery: Arc::default(),
         };

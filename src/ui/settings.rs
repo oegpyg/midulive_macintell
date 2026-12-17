@@ -37,6 +37,7 @@ pub struct SettingsView {
     bitrate: Entity<InputState>,
     vertical_bitrate: Entity<InputState>,
     record_dir: Entity<InputState>,
+    replay_seconds: Entity<InputState>,
     /// Cliente OAuth de YouTube: Client ID y secreto.
     youtube_client: [Entity<InputState>; 2],
     /// Idioma de los textos de ejemplo de los campos (se puede cambiar con Ajustes abierto).
@@ -340,6 +341,26 @@ impl SettingsView {
                 }
             },
         ));
+        let replay_seconds = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.output.replay_buffer_seconds.to_string())
+                .placeholder("5")
+        });
+        subs.push(cx.subscribe(
+            &replay_seconds,
+            |this: &mut Self, state, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change)
+                    && let Ok(seconds) = state.read(cx).value().trim().parse::<u32>()
+                    && (1..=60).contains(&seconds)
+                {
+                    this.main.update(cx, |m, cx| {
+                        m.config.output.replay_buffer_seconds = seconds;
+                        m.engine.set_replay_buffer_seconds(seconds);
+                        m.settings_changed(cx);
+                    });
+                }
+            },
+        ));
         let saved = &config.youtube_client;
         let set_id: fn(&mut YouTubeClient, String) = |c, v| c.id = v;
         let set_secret: fn(&mut YouTubeClient, String) = |c, v| c.secret = v;
@@ -377,6 +398,7 @@ impl SettingsView {
             bitrate,
             vertical_bitrate,
             record_dir,
+            replay_seconds,
             youtube_client,
             english: crate::i18n::is_english(),
             _subs: subs,
@@ -1614,6 +1636,7 @@ impl SettingsView {
         let quality = m.config.output.record_quality;
         let codec = m.config.output.record_codec;
         let recording = m.stats.recording;
+        let streaming = m.stats.streaming;
         let dir_state = self.record_dir.clone();
         let browse = Button::new("browse-dir")
             .outline()
@@ -1669,11 +1692,11 @@ impl SettingsView {
         };
         v_flex()
             .gap_6()
-            .when(recording, |el| {
+            .when(recording || streaming, |el| {
                 el.child(notice(
                     tr(
-                        "Hay una grabación en curso: los cambios se aplicarán en la siguiente.",
-                        "A recording is in progress: changes will apply to the next one.",
+                        "Hay una emisión o grabación en curso: los cambios de calidad se aplicarán en la siguiente.",
+                        "A stream or recording is active: quality changes will apply next time.",
                     ),
                     app,
                 ))
@@ -1684,6 +1707,34 @@ impl SettingsView {
                     tr("Carpeta de grabaciones", "Recordings folder"),
                     None,
                     h_flex().gap_2().child(div().flex_1().min_w_0().child(Input::new(&self.record_dir).small())).child(browse).child(reveal),
+                    app,
+                )],
+                app,
+            ))
+            .child(group(
+                tr("Replay instantáneo", "Instant replay"),
+                [row(
+                    tr("Activar buffer", "Enable buffer"),
+                    Some(tr(
+                        "Puedes activarlo o desactivarlo sin detener la emisión ni la grabación.",
+                        "Enable or disable it without stopping the stream or recording.",
+                    )),
+                    Switch::new("settings-replay-buffer-enabled")
+                        .checked(m.config.output.replay_buffer_enabled)
+                        .on_change(on(&main, |m, enabled: &bool, _, cx| {
+                            m.set_replay_buffer_enabled(*enabled, cx);
+                        })),
+                    app,
+                ), row(
+                    tr("Duración del buffer (1–60 s)", "Buffer duration (1–60 s)"),
+                    Some(tr(
+                        "Puedes cambiarla mientras emites o grabas; el segmento se cierra en el siguiente fotograma clave al alcanzar la duración. El replay se guarda en la carpeta de grabaciones.",
+                        "Change it while streaming or recording; the segment closes at the next keyframe after reaching the duration. Replays are saved in the recordings folder.",
+                    )),
+                    div()
+                        .w(px(120.))
+                        .debug_selector(|| "replay-buffer-seconds".into())
+                        .child(Input::new(&self.replay_seconds).small().w_full()),
                     app,
                 )],
                 app,

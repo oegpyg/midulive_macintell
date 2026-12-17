@@ -589,6 +589,9 @@ pub struct OutputSettings {
     pub keyframe_interval_sec: u32,
     pub audio_bitrate_kbps: u32,
     pub record_dir: String,
+    pub replay_buffer_enabled: bool,
+    /// Duración objetivo del segmento conservado para replay instantáneo.
+    pub replay_buffer_seconds: u32,
     pub record_quality: RecordQuality,
     pub record_codec: RecordCodec,
     /// Reintentar la conexión automáticamente si un destino se cae.
@@ -616,6 +619,8 @@ impl Default for OutputSettings {
             keyframe_interval_sec: 2,
             audio_bitrate_kbps: 160,
             record_dir,
+            replay_buffer_enabled: true,
+            replay_buffer_seconds: 5,
             record_quality: RecordQuality::High,
             record_codec: RecordCodec::Hevc,
             auto_reconnect: true,
@@ -1399,6 +1404,16 @@ pub struct TwitchAlert {
 }
 
 impl SourceKind {
+    pub fn is_instant_replay(&self) -> bool {
+        matches!(
+            self,
+            SourceKind::Video { path, .. }
+                if std::path::Path::new(path)
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("PadelGuarani Replay "))
+        )
+    }
+
     /// Sólo sale en la emisión de Twitch (y en el preview, marcada).
     pub fn twitch_only(&self) -> bool {
         matches!(self, SourceKind::TwitchAlerts(_))
@@ -2165,6 +2180,7 @@ impl Config {
         self.vertical.bitrate_kbps = self.vertical.bitrate_kbps.clamp(200, 100_000);
         self.output.video_bitrate_kbps = self.output.video_bitrate_kbps.clamp(200, 150_000);
         self.output.keyframe_interval_sec = self.output.keyframe_interval_sec.clamp(1, 30);
+        self.output.replay_buffer_seconds = self.output.replay_buffer_seconds.clamp(1, 60);
         if !AUDIO_BITRATES.contains(&self.output.audio_bitrate_kbps) {
             self.output.audio_bitrate_kbps = 160;
         }
@@ -3330,6 +3346,31 @@ mod countdown_tests {
         assert!(cfg.scenes[1].sources[0].w >= 1.0 && cfg.scenes[1].sources[0].w.is_finite());
         assert_eq!(cfg.scenes[1].sources[0].opacity, 1.0);
         assert_eq!(cfg.audio.mic_volume, 1.0);
+    }
+
+    #[core::prelude::v1::test]
+    fn replay_buffer_duration_defaults_to_five_and_is_clamped() {
+        assert_eq!(Config::default().output.replay_buffer_seconds, 5);
+        let mut config = Config::default();
+        config.output.replay_buffer_seconds = 0;
+        config.normalize();
+        assert_eq!(config.output.replay_buffer_seconds, 1);
+        config.output.replay_buffer_seconds = 120;
+        config.normalize();
+        assert_eq!(config.output.replay_buffer_seconds, 60);
+    }
+
+    #[core::prelude::v1::test]
+    fn replay_buffer_switch_is_persisted_and_compatible_with_old_settings() {
+        let old: OutputSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.replay_buffer_enabled);
+        let settings = OutputSettings {
+            replay_buffer_enabled: false,
+            ..OutputSettings::default()
+        };
+        let saved = serde_json::to_string(&settings).unwrap();
+        let restored: OutputSettings = serde_json::from_str(&saved).unwrap();
+        assert!(!restored.replay_buffer_enabled);
     }
 
     #[core::prelude::v1::test]
