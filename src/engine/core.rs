@@ -755,26 +755,30 @@ impl Inner {
             }
         }
         // Varias fuentes pueden compartir un vídeo: suena si alguna no está
-        // silenciada y se repite si alguna lo pide.
+        // silenciada y se repite si alguna lo pide; usa la mayor velocidad solicitada.
         for (key, entry) in captures.iter() {
             let (CaptureKey::Video(path), Some(control)) = (key, &entry.video) else {
                 continue;
             };
             let (mut muted, mut looping) = (true, false);
+            let mut speed: Option<f32> = None;
             for source in &sources {
                 if let SourceKind::Video {
                     path: p,
                     looping: l,
                     muted: m,
+                    speed: rate,
                 } = &source.kind
                     && p == path
                 {
                     muted &= *m;
                     looping |= *l;
+                    speed = Some(speed.map_or(*rate, |previous| previous.max(*rate)));
                 }
             }
             control.audio.set_muted(muted);
             control.looping.store(looping, Ordering::Relaxed);
+            control.set_speed(speed.unwrap_or(1.0));
         }
         // El render lee una instantánea inmutable, incluso mientras se abre una captura nueva.
         *self.capture_slots.lock() = Arc::new(

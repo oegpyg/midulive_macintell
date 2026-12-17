@@ -1055,6 +1055,7 @@ impl Importer<'_> {
                             path: path.to_string(),
                             looping,
                             muted,
+                            speed: 1.0,
                         },
                         native,
                         (1.0, 1.0),
@@ -1850,7 +1851,8 @@ mod tests {
             SourceKind::Video {
                 path: "/x/fondo.mp4".into(),
                 looping: true,
-                muted: true
+                muted: true,
+                speed: 1.0,
             }
         );
         assert_eq!(fondo.rect(), (0.0, 0.0, 1920.0, 1080.0));

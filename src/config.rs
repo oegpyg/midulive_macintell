@@ -969,6 +969,8 @@ pub enum SourceKind {
         looping: bool,
         #[serde(default)]
         muted: bool,
+        #[serde(default = "one")]
+        speed: f32,
     },
     Color {
         rgb: u32,
@@ -1401,6 +1403,16 @@ pub struct TwitchAlert {
     pub emotes: Vec<(std::ops::Range<usize>, std::sync::Arc<Vec<u8>>)>,
     /// Prueba desde el editor de la fuente: se ve en el preview, pero no se emite.
     pub test: bool,
+}
+
+pub const VIDEO_PLAYBACK_SPEEDS: [f32; 7] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+pub fn playback_speed(speed: f32) -> f32 {
+    if speed.is_finite() {
+        speed.clamp(0.25, 2.0)
+    } else {
+        1.0
+    }
 }
 
 impl SourceKind {
@@ -2255,6 +2267,7 @@ impl Config {
                     512.0,
                 );
                 match &mut source.kind {
+                    SourceKind::Video { speed, .. } => *speed = playback_speed(*speed),
                     SourceKind::Text { size, .. } => *size = finite_clamp(*size, 48.0, 4.0, 2000.0),
                     SourceKind::Chat(style) => {
                         style.size = finite_clamp(style.size, ChatOverlayStyle::SIZE, 8.0, 500.0)
@@ -2674,11 +2687,37 @@ mod tests {
             SourceKind::Video {
                 path: "/clip.mp4".into(),
                 looping: true,
-                muted: false
+                muted: false,
+                speed: 1.0,
             }
         );
         assert_eq!(kind.type_label(), "Vídeo");
         assert!(kind.supports_crop());
+    }
+
+    #[test]
+    fn video_playback_speed_is_persisted_and_normalized() {
+        let mut config = Config::default();
+        let kind = SourceKind::Video {
+            path: "/clip.mp4".into(),
+            looping: true,
+            muted: false,
+            speed: 0.5,
+        };
+        let saved = serde_json::to_string(&kind).unwrap();
+        assert_eq!(serde_json::from_str::<SourceKind>(&saved).unwrap(), kind);
+        let source = config.new_source("Vídeo", kind);
+        config.scenes[0].sources.push(source);
+        for (invalid, expected) in [(f32::NAN, 1.0), (0.0, 0.25), (10.0, 2.0)] {
+            if let SourceKind::Video { speed, .. } = &mut config.scenes[0].sources[0].kind {
+                *speed = invalid;
+            }
+            config.normalize();
+            assert!(matches!(
+                config.scenes[0].sources[0].kind,
+                SourceKind::Video { speed, .. } if speed == expected
+            ));
+        }
     }
 
     #[test]

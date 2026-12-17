@@ -37,11 +37,13 @@
 
 Regular recordings are named `PadelGuarani YYYY-MM-DD HH-MM-SS.mp4`; a numeric suffix avoids overwriting an existing file.
 
-Enable **Replay buffer**, then start streaming or recording. Once a segment is ready, click **Save highlight** (**Guardar repetición** in Spanish) in the top bar or **Controls** to keep it permanently in the recordings folder as `PadelGuarani Highlight … .mp4`, without changing the current scene. Each click saves a separate file; rotating or disabling the buffer does not delete these clips. Click the saved notification to reveal the file in Finder. Later, add the saved clips as video sources to a summary scene. **Replay** remains a separate action that saves a clip and adds or updates the replay source in the active scene.
+Enable **Replay buffer**, then start streaming or recording. Once a segment is ready, click **Save highlight** (**Guardar repetición** in Spanish) in the top bar or **Controls** to keep it permanently in the recordings folder as `PadelGuarani Highlight … .mp4`, without changing the current scene. Each click saves a separate file; rotating or disabling the buffer does not delete these clips. Recording, replay and highlight saves show a brief, clickable confirmation in the bottom status bar instead of covering the preview; click it to reveal the file in Finder. Errors still show a notification. Later, add the saved clips as video sources to a summary scene. **Replay** remains a separate action that saves a clip and adds or updates the replay source in the active scene.
 
 New replay sources loop automatically. To disable this, open the replay source's properties and turn off **Playback → Loop** (**Reproducción → Repetir en bucle**). Replacing the clip with another replay preserves the loop and mute settings.
 
 While a replay source is visible, a red **REPLAY** badge appears at the top-right of its video in both preview and program output (stream/recording). The badge follows the video's position, size and opacity and disappears with the source; saved highlight files are not modified.
+
+Video sources (including replays) offer **Playback speed** in their properties: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5× and 2×. Changes apply at the current playback position; audio stays synchronized but its pitch changes with the speed. New videos default to 1×, and updating a replay keeps its selected speed. Sources using the same video file share playback and use the fastest selected speed.
 
 ## Light by design
 

@@ -207,7 +207,14 @@ pub struct MainView {
     /// Escena en pantalla y la anterior, para «volver a la escena de antes».
     scene_now: u64,
     scene_before: Option<u64>,
+    saved_file: Option<SavedFile>,
     _subs: Vec<Subscription>,
+}
+
+struct SavedFile {
+    path: std::path::PathBuf,
+    label: &'static str,
+    expires: Instant,
 }
 
 /// Señal sin estado: de un segundo para la barra de estado o de arrastre para el preview.
@@ -336,6 +343,7 @@ impl MainView {
             mouse_learning: false,
             scene_now: active_scene,
             scene_before: None,
+            saved_file: None,
             _subs: subs,
         };
         this.engine.set_preview_canvases(this.shown_canvases());
@@ -344,6 +352,13 @@ impl MainView {
     }
 
     pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
+        if self
+            .saved_file
+            .as_ref()
+            .is_some_and(|saved| Instant::now() >= saved.expires)
+        {
+            self.saved_file = None;
+        }
         self.sync_displays(cx);
         let stats = self.engine.stats();
         // Los dispositivos se consultan en segundo plano: AVFoundation puede
@@ -1773,18 +1788,7 @@ impl MainView {
     pub fn toggle_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.engine.is_recording() {
             if let Some(path) = self.engine.stop_record() {
-                let reveal = path.clone();
-                window.push_notification(
-                    Notification::success(
-                        path.file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_string(),
-                    )
-                    .title(tr("Grabación guardada", "Recording saved"))
-                    .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
-                    cx,
-                );
+                self.show_saved_file(path, tr("Grabación guardada", "Recording saved"), cx);
             }
         } else if let Err(error) = self.engine.start_record(&self.config) {
             window.push_notification(
@@ -1797,6 +1801,20 @@ impl MainView {
         }
         self.stats = self.engine.stats();
         cx.notify();
+    }
+
+    fn show_saved_file(
+        &mut self,
+        path: std::path::PathBuf,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.saved_file = Some(SavedFile {
+            path,
+            label,
+            expires: Instant::now() + Duration::from_secs(5),
+        });
+        self.ticker.update(cx, |_, cx| cx.notify());
     }
 
     pub fn set_replay_buffer_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -1833,6 +1851,7 @@ impl MainView {
                                 path: path.to_string_lossy().to_string(),
                                 looping: true,
                                 muted: false,
+                                speed: 1.0,
                             },
                         );
                         let id = source.id;
@@ -1841,16 +1860,9 @@ impl MainView {
                     };
                     m.selected = Some(id);
                     m.scene_changed(cx);
-                    let reveal = path.clone();
-                    window.push_notification(
-                        Notification::success(
-                            path.file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .to_string(),
-                        )
-                        .title(tr("Replay añadido a la escena", "Replay added to scene"))
-                        .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+                    m.show_saved_file(
+                        path,
+                        tr("Replay añadido a la escena", "Replay added to scene"),
                         cx,
                     );
                 }
@@ -1873,14 +1885,9 @@ impl MainView {
         let saving = cx.background_spawn(async move { engine.save_highlight(&dir) });
         cx.spawn_in(window, async move |this, cx| {
             let result = saving.await;
-            this.update_in(cx, |_, window, cx| match result {
+            this.update_in(cx, |m, window, cx| match result {
                 Ok(path) => {
-                    window.push_notification(
-                        Notification::success(path.to_string_lossy().to_string())
-                            .title(tr("Highlight guardado", "Highlight saved"))
-                            .on_click(move |_, _, cx| cx.reveal_path(&path)),
-                        cx,
-                    );
+                    m.show_saved_file(path, tr("Highlight guardado", "Highlight saved"), cx);
                 }
                 Err(error) => {
                     window.push_notification(
@@ -5450,7 +5457,36 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
                 palette::live(),
             ))
         })
-        .child(div().flex_1())
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .when_some(
+                    m.saved_file.as_ref().filter(|saved| Instant::now() < saved.expires),
+                    |el, saved| {
+                        let path = saved.path.clone();
+                        let tip = trf!(
+                            "{}\nHaz clic para mostrar el archivo en Finder",
+                            "{}\nClick to reveal the file in Finder",
+                            path.display(),
+                        );
+                        el.child(
+                            h_flex()
+                                .id("saved-file-status")
+                                .debug_selector(|| "saved-file-status".into())
+                                .max_w_full()
+                                .gap_1()
+                                .cursor_pointer()
+                                .text_color(palette::accent())
+                                .child(AppIcon::BadgeCheck.icon().xsmall())
+                                .child(div().min_w_0().truncate().child(saved.label))
+                                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                                .on_click(move |_, _, cx| cx.reveal_path(&path)),
+                        )
+                    },
+                ),
+        )
         .when(m.viewers != Viewers::default(), |el| {
             let viewers = m.viewers;
             let count = |platform: Platform, n: u64| {

@@ -1092,6 +1092,18 @@ fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestApp
         .expect("botón de guardar en la barra superior");
     cx.simulate_click(button.center(), gpui_kit::Modifiers::default());
     cx.run_until_parked();
+    cx.update(|window, cx| {
+        frame(window, cx);
+        assert!(
+            window.notifications(cx).is_empty(),
+            "guardar no debe tapar la escena"
+        );
+    });
+    let status = cx.debug_bounds("status-bar").expect("barra inferior");
+    let saved = cx
+        .debug_bounds("saved-file-status")
+        .expect("confirmación de guardado");
+    assert!(saved.top() >= status.top() && saved.bottom() <= status.bottom());
     let highlights: Vec<_> = std::fs::read_dir(files.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -1114,7 +1126,13 @@ fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestApp
     let replay_id = main.update(&mut cx, |m, cx| {
         let id = m.selected.expect("fuente de replay seleccionada");
         let source = m.source_mut(id).unwrap();
-        let SourceKind::Video { looping, muted, .. } = &mut source.kind else {
+        let SourceKind::Video {
+            looping,
+            muted,
+            speed,
+            ..
+        } = &mut source.kind
+        else {
             panic!("el replay debe ser una fuente de vídeo");
         };
         assert!(
@@ -1123,6 +1141,7 @@ fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestApp
         );
         *looping = false;
         *muted = true;
+        *speed = 0.5;
         m.scene_changed(cx);
         id
     });
@@ -1130,6 +1149,14 @@ fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestApp
         main.update(cx, |m, cx| m.save_replay(window, cx));
     });
     cx.run_until_parked();
+    cx.update(|window, cx| {
+        frame(window, cx);
+        assert!(
+            window.notifications(cx).is_empty(),
+            "el replay no debe mostrar un aviso flotante"
+        );
+    });
+    assert!(cx.debug_bounds("saved-file-status").is_some());
     main.read_with(&cx, |m, _| {
         assert_eq!(m.selected, Some(replay_id));
         assert!(matches!(
@@ -1137,19 +1164,65 @@ fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestApp
             SourceKind::Video {
                 looping: false,
                 muted: true,
+                speed: 0.5,
                 ..
             }
         ));
     });
-    main.update(&mut cx, |m, cx| {
-        m.set_replay_buffer_enabled(false, cx);
-        m.engine.shutdown();
-        m.engine.wait_for_outputs();
+    cx.update(|window, cx| {
+        main.update(cx, |m, cx| {
+            m.toggle_record(window, cx);
+            m.set_replay_buffer_enabled(false, cx);
+            m.engine.shutdown();
+            m.engine.wait_for_outputs();
+        });
+        frame(window, cx);
+        assert!(
+            window.notifications(cx).is_empty(),
+            "la grabación no debe mostrar un aviso flotante"
+        );
     });
     assert!(highlights[0].metadata().unwrap().len() > 0);
     cx.update(|window, cx| frame(window, cx));
     assert!(cx.debug_bounds("save-highlight").is_none());
     assert!(cx.debug_bounds("top-save-highlight").is_none());
+}
+
+#[gpui_kit::test]
+fn video_playback_speed_can_be_selected(cx: &mut TestAppContext) {
+    let mut config = test_config();
+    let mut source = config.new_source(
+        "Vídeo",
+        SourceKind::Video {
+            path: "/tmp/playback-speed-test.mp4".into(),
+            looping: true,
+            muted: false,
+            speed: 1.0,
+        },
+    );
+    source.visible = false;
+    let id = source.id;
+    config.scenes[0].sources.push(source);
+    let (handle, shell) = open_shell(cx, config);
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    cx.update_window(handle, |_, window, cx| {
+        main.update(cx, |m, cx| dialogs::edit_source(m, id, window, cx));
+        frame(window, cx);
+    })
+    .unwrap();
+    let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let button = cx
+        .debug_bounds("video-speed")
+        .expect("selector de velocidad");
+    cx.simulate_click(button.center(), gpui_kit::Modifiers::default());
+    cx.simulate_keystrokes("down down enter");
+    main.read_with(&cx, |m, _| {
+        assert!(matches!(
+            m.source(id).unwrap().kind,
+            SourceKind::Video { speed: 0.5, .. }
+        ));
+    });
+    main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
 #[gpui_kit::test]

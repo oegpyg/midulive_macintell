@@ -5,7 +5,7 @@ use super::{AppIcon, dropdown, palette, parse_hex_color, pick_path};
 use crate::config::{
     BROWSER_FPS, BrowserSource, COUNTDOWN_MAX_SECS, ChatBackground, ChatFeed, ChatPlatforms,
     ChatPreset, Countdown, CountdownFont, CountdownFormat, CountdownState, CountdownWeight, Crop,
-    Effects, Mask, Platform, Source, SourceKind, TwitchAlertStyle, now_ms,
+    Effects, Mask, Platform, Source, SourceKind, TwitchAlertStyle, VIDEO_PLAYBACK_SPEEDS, now_ms,
 };
 use crate::engine::devices::{self, DeviceInfo, DisplayInfo};
 use crate::i18n::tr;
@@ -147,7 +147,7 @@ pub fn add_source(
                         return;
                     }
                     let name = name_from_file(&path, tr("Vídeo", "Video"));
-                    let kind = SourceKind::Video { path: path.to_string_lossy().to_string(), looping: true, muted: false };
+                    let kind = SourceKind::Video { path: path.to_string_lossy().to_string(), looping: true, muted: false, speed: 1.0 };
                     m.add_source(name, kind, cx);
                 })
                 .ok();
@@ -1583,6 +1583,16 @@ impl SourceEditor {
         });
     }
 
+    fn set_video_speed(&mut self, speed: f32, cx: &mut Context<Self>) {
+        self.change(cx, |source| {
+            let SourceKind::Video { speed: current, .. } = &mut source.kind else {
+                return false;
+            };
+            *current = speed;
+            true
+        });
+    }
+
     /// Cambia la pantalla capturada. Si la fuente se llamaba como la pantalla
     /// anterior, pasa a llamarse como la nueva.
     fn set_screen(&mut self, screen_id: u32, window: &mut Window, cx: &mut Context<Self>) {
@@ -2231,7 +2241,12 @@ impl Render for SourceEditor {
         };
         let is_countdown = countdown.is_some();
         let video = match kind {
-            Some(SourceKind::Video { looping, muted, .. }) => Some((*looping, *muted)),
+            Some(SourceKind::Video {
+                looping,
+                muted,
+                speed,
+                ..
+            }) => Some((*looping, *muted, *speed)),
             _ => None,
         };
         let countdown_rows = countdown
@@ -2285,7 +2300,32 @@ impl Render for SourceEditor {
                 el.child(row(tr("Archivo", "File"), Input::new(path), app))
             })
             .children(browser_rows)
-            .when_some(video, |el, (looping, muted)| {
+            .when_some(video, |el, (looping, muted, speed)| {
+                let editor = cx.entity().downgrade();
+                let speed_menu = Button::new("video-speed")
+                    .outline()
+                    .small()
+                    .label(format!("{speed}×"))
+                    .dropdown_caret(true)
+                    .tooltip(tr(
+                        "Cambia la velocidad del vídeo y del audio (también cambia el tono)",
+                        "Changes video and audio speed (pitch changes too)",
+                    ))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for rate in VIDEO_PLAYBACK_SPEEDS {
+                            let editor = editor.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(format!("{rate}×"))
+                                    .checked(rate == speed)
+                                    .on_click(move |_, _, cx| {
+                                        editor
+                                            .update(cx, |this, cx| this.set_video_speed(rate, cx))
+                                            .ok();
+                                    }),
+                            );
+                        }
+                        menu
+                    });
                 el.child(row(
                     tr("Reproducción", "Playback"),
                     h_flex()
@@ -2302,6 +2342,13 @@ impl Render for SourceEditor {
                             })
                             .label(tr("Silenciar audio", "Mute audio")),
                         ),
+                    app,
+                ))
+                .child(row(
+                    tr("Velocidad de reproducción", "Playback speed"),
+                    div()
+                        .debug_selector(|| "video-speed".into())
+                        .child(speed_menu),
                     app,
                 ))
             })

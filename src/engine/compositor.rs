@@ -3652,6 +3652,7 @@ mod preview_tests {
                     path: "/tmp/PadelGuarani Replay 2026-12-16.mp4".into(),
                     looping: true,
                     muted: false,
+                    speed: 1.0,
                 },
                 (1280, 720),
             );

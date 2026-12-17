@@ -74,6 +74,7 @@ fn media_source_editors_render(cx: &mut TestAppContext) {
             path: "/no/existe.mp4".into(),
             looping: true,
             muted: false,
+            speed: 1.0,
         },
     ]
     .map(|kind| {

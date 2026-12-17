@@ -176,6 +176,7 @@ pub fn run(args: &[String]) -> i32 {
                 path,
                 looping: true,
                 muted: false,
+                speed: 1.0,
             },
             canvas,
         );
