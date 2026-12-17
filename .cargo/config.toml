@@ -1,2 +1,2 @@
 [alias]
-fast = ["rustc", "--locked", "--bin", "midulive", "--", "-Clto=off"]
+fast = ["rustc", "--locked", "--bin", "PadelGuaraniLive", "--", "-Clto=off"]
