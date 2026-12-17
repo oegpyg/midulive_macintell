@@ -45,6 +45,8 @@ While a replay source is visible, a red **REPLAY** badge appears at the top-righ
 
 Video sources (including replays) offer **Playback speed** in their properties: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5× and 2×. Changes apply at the current playback position; audio stays synchronized but its pitch changes with the speed. New videos default to 1×, and updating a replay keeps its selected speed. Sources using the same video file share playback and use the fastest selected speed.
 
+Countdown source properties include **When finished → Go to scene** (**Acción al terminar → Ir a escena**). Select a destination to switch scenes automatically once the visible countdown in the active scene reaches zero, using the configured scene transition. The default is **No action**. Paused, reset or hidden countdowns do not trigger a switch. If several finish together, the first eligible source in scene order wins; deleted destinations are logged and ignored.
+
 ## Light by design
 
 Midulive vs OBS Studio, streaming the same scene (4K screen, 4K camera, microphone and a web overlay):

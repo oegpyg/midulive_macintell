@@ -1189,6 +1189,119 @@ fn saving_a_highlight_keeps_the_clip_without_changing_the_scene(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn countdown_switches_scene_once_on_completion(cx: &mut TestAppContext) {
+    use crate::config::{Countdown, CountdownState, Scene, now_ms};
+    let mut config = test_config();
+    let target = Scene::new("Destino");
+    let target_id = target.id;
+    config.scenes.push(target);
+    let original = config.active_scene;
+    let deadline = now_ms() + 60_000;
+    let source = config.new_source(
+        "Cuenta atrás",
+        SourceKind::Countdown(Countdown {
+            state: CountdownState::Running {
+                ends_at_ms: deadline,
+            },
+            end_scene: Some(target_id),
+            auto_reset: false,
+            auto_start: false,
+            ..Countdown::default()
+        }),
+    );
+    let id = source.id;
+    config.active_scene_mut().sources.push(source);
+    let (_, shell) = open_shell(cx, config);
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    main.update(cx, |m, cx| {
+        m.finish_countdowns(deadline - 1, cx);
+        assert_eq!(m.config.active_scene, original);
+        m.finish_countdowns(deadline, cx);
+        assert_eq!(m.config.active_scene, target_id);
+        m.config.active_scene = original;
+        m.scene_changed(cx);
+        m.finish_countdowns(deadline + 1, cx);
+        assert_eq!(
+            m.config.active_scene, original,
+            "no repite la acción al volver"
+        );
+        let SourceKind::Countdown(c) = &mut m.source_mut(id).unwrap().kind else {
+            unreachable!()
+        };
+        c.reset();
+        m.finish_countdowns(deadline + 2, cx);
+        let SourceKind::Countdown(c) = &mut m.source_mut(id).unwrap().kind else {
+            unreachable!()
+        };
+        c.state = CountdownState::Running {
+            ends_at_ms: deadline + 10,
+        };
+        m.finish_countdowns(deadline + 10, cx);
+        assert_eq!(
+            m.config.active_scene, target_id,
+            "vuelve a funcionar tras reiniciar"
+        );
+        m.engine.shutdown();
+    });
+}
+
+#[gpui_kit::test]
+fn countdown_end_scene_is_selectable_and_ignores_hidden_or_missing_targets(
+    cx: &mut TestAppContext,
+) {
+    use crate::config::{Countdown, CountdownState, Scene, now_ms};
+    let mut config = test_config();
+    let target = Scene::new("Destino");
+    let target_id = target.id;
+    config.scenes.push(target);
+    let original = config.active_scene;
+    let source = config.new_source("Cuenta atrás", SourceKind::Countdown(Countdown::default()));
+    let id = source.id;
+    config.active_scene_mut().sources.push(source);
+    let (handle, shell) = open_shell(cx, config);
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    cx.update_window(handle, |_, window, cx| {
+        main.update(cx, |m, cx| dialogs::edit_source(m, id, window, cx));
+        frame(window, cx);
+    })
+    .unwrap();
+    let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let selector = cx
+        .debug_bounds("countdown-end-scene")
+        .expect("acción al terminar");
+    cx.simulate_click(selector.center(), gpui_kit::Modifiers::default());
+    cx.simulate_keystrokes("down down down enter");
+    main.update(&mut cx, |m, cx| {
+        let source = m.source_mut(id).unwrap();
+        let SourceKind::Countdown(c) = &mut source.kind else {
+            unreachable!()
+        };
+        assert_eq!(c.end_scene, Some(target_id));
+        let now = now_ms();
+        c.state = CountdownState::Running { ends_at_ms: now };
+        source.visible = false;
+        m.finish_countdowns(now, cx);
+        assert_eq!(m.config.active_scene, original);
+        let source = m.source_mut(id).unwrap();
+        source.visible = true;
+        let SourceKind::Countdown(c) = &mut source.kind else {
+            unreachable!()
+        };
+        c.state = CountdownState::Paused { remaining_ms: 0 };
+        m.finish_countdowns(now, cx);
+        assert_eq!(m.config.active_scene, original);
+        m.config.scenes.retain(|scene| scene.id != target_id);
+        let SourceKind::Countdown(c) = &mut m.source_mut(id).unwrap().kind else {
+            unreachable!()
+        };
+        c.state = CountdownState::Running { ends_at_ms: now };
+        m.finish_countdowns(now, cx);
+        assert_eq!(m.config.active_scene, original);
+        m.engine.shutdown();
+    });
+}
+
+#[gpui_kit::test]
 fn video_playback_speed_can_be_selected(cx: &mut TestAppContext) {
     let mut config = test_config();
     let mut source = config.new_source(

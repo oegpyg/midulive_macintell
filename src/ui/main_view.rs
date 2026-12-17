@@ -200,6 +200,7 @@ pub struct MainView {
     pub audio_signal: Entity<Ticker>,
     /// Cuentas atrás en marcha en el último tick: al terminar una cambia su botón.
     running_countdowns: Vec<u64>,
+    finished_countdowns: HashMap<u64, u64>,
     /// Captura de los botones extra del ratón; se crea al asignar el primero.
     mouse_hook: Option<::platform::input::MouseButtonHook>,
     /// Ajustes → Ratón espera a que se pulse el botón que se va a asignar.
@@ -339,6 +340,7 @@ impl MainView {
             live_signal,
             audio_signal,
             running_countdowns: Vec::new(),
+            finished_countdowns: HashMap::new(),
             mouse_hook: None,
             mouse_learning: false,
             scene_now: active_scene,
@@ -352,6 +354,7 @@ impl MainView {
     }
 
     pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
+        self.finish_countdowns(now_ms(), cx);
         if self
             .saved_file
             .as_ref()
@@ -430,6 +433,49 @@ impl MainView {
             self.live_signal.update(cx, |_, cx| cx.notify());
         }
         self.ticker.update(cx, |_, cx| cx.notify());
+    }
+
+    pub(super) fn finish_countdowns(&mut self, now: u64, cx: &mut Context<Self>) {
+        self.finished_countdowns.retain(|id, deadline| {
+            self.config
+                .scenes
+                .iter()
+                .flat_map(|scene| &scene.sources)
+                .any(|source| {
+                    source.id == *id
+                        && matches!(&source.kind, SourceKind::Countdown(c)
+                        if c.state == (CountdownState::Running { ends_at_ms: *deadline }))
+                })
+        });
+        let mut destination = None;
+        for source in &self.config.active_scene().sources {
+            let SourceKind::Countdown(countdown) = &source.kind else {
+                continue;
+            };
+            let CountdownState::Running { ends_at_ms } = countdown.state else {
+                continue;
+            };
+            if !source.visible
+                || now < ends_at_ms
+                || self.finished_countdowns.get(&source.id) == Some(&ends_at_ms)
+            {
+                continue;
+            }
+            self.finished_countdowns.insert(source.id, ends_at_ms);
+            if let Some(id) = countdown.end_scene {
+                if !self.config.scenes.iter().any(|scene| scene.id == id) {
+                    log::warn!(
+                        "Cuenta atrás {}: la escena destino {id} ya no existe",
+                        source.name
+                    );
+                } else if id != self.config.active_scene && destination.is_none() {
+                    destination = Some(id);
+                }
+            }
+        }
+        if let Some(id) = destination {
+            self.select_scene(id, cx);
+        }
     }
 
     /// Ids de las cuentas atrás que siguen en marcha (en todas las escenas).

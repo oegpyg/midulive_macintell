@@ -1914,6 +1914,21 @@ impl SourceEditor {
                 }))
         });
         let style = &c.style;
+        let mut end_scenes = vec![(tr("Sin acción", "No action").into(), None)];
+        let Some(main) = self.main.upgrade() else {
+            return Vec::new();
+        };
+        end_scenes.extend(main.read(cx).config.scenes.iter().map(|scene| {
+            (
+                trf!("Ir a escena: {}", "Go to scene: {}", scene.name).into(),
+                Some(scene.id),
+            )
+        }));
+        if let Some(id) = c.end_scene
+            && !end_scenes.iter().any(|(_, target)| *target == Some(id))
+        {
+            end_scenes.push((tr("Escena eliminada", "Deleted scene").into(), Some(id)));
+        }
         vec![
             row(
                 tr("Duración", "Duration"),
@@ -2003,8 +2018,21 @@ impl SourceEditor {
             ),
             row(tr("Texto antes", "Text before"), Input::new(&f.prefix), app),
             row(
-                tr("Al terminar", "When finished"),
+                tr("Texto al terminar", "End text"),
                 Input::new(&f.end_text),
+                app,
+            ),
+            row(
+                tr("Acción al terminar", "When finished"),
+                div()
+                    .debug_selector(|| "countdown-end-scene".into())
+                    .child(countdown_picker(
+                        "countdown-end-scene",
+                        editor.clone(),
+                        end_scenes,
+                        c.end_scene,
+                        |c, scene| c.end_scene = scene,
+                    )),
                 app,
             ),
             row(

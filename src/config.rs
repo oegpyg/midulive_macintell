@@ -833,6 +833,8 @@ pub struct Countdown {
     pub auto_start: bool,
     /// Vuelve a la duración completa al pasar a verse.
     pub auto_reset: bool,
+    /// Escena destino al llegar a cero; `None` no cambia la escena.
+    pub end_scene: Option<u64>,
 }
 
 impl Default for Countdown {
@@ -843,6 +845,7 @@ impl Default for Countdown {
             style: CountdownStyle::default(),
             auto_start: true,
             auto_reset: true,
+            end_scene: None,
         }
     }
 }
@@ -3316,13 +3319,18 @@ mod countdown_tests {
     fn old_countdowns_load_with_defaults() {
         let kind: SourceKind =
             serde_json::from_str(r#"{"Countdown":{"duration_secs":90}}"#).unwrap();
-        let SourceKind::Countdown(c) = kind else {
+        let SourceKind::Countdown(mut c) = kind else {
             panic!("no es una cuenta atrás")
         };
         assert_eq!(c.duration_secs, 90);
         assert_eq!(c.state, CountdownState::Stopped);
         assert_eq!(c.style, CountdownStyle::default());
         assert!(c.auto_start && c.auto_reset, "activadas por defecto");
+        assert_eq!(c.end_scene, None);
+        c.end_scene = Some(42);
+        let restored: Countdown =
+            serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(restored.end_scene, Some(42));
     }
 
     #[core::prelude::v1::test]
