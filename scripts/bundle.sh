@@ -123,9 +123,15 @@ INSTALL=1
 cargo build --release
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+CEF_DIR=$(find target/release/build -path '*/out/cef_macos_*' -type d -print -quit)
+[ -n "$CEF_DIR" ] || { echo "No se encontró el runtime CEF descargado por Cargo." >&2; exit 1; }
+[ -d "$CEF_DIR/Chromium Embedded Framework.framework" ] || {
+	echo "No se encontró Chromium Embedded Framework en $CEF_DIR." >&2
+	exit 1
+}
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp target/release/PadelGuaraniLive "$APP/Contents/MacOS/PadelGuaraniLive"
 cp resources/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
@@ -136,6 +142,13 @@ cp -R resources/en.lproj resources/es.lproj "$APP/Contents/Resources/"
 cp THIRD_PARTY_LICENSES.md "$APP/Contents/Resources/THIRD_PARTY_LICENSES.md"
 # La licencia y sus términos adicionales viajan también con la app (GPL-3.0, secciones 4 y 7).
 cp LICENSE NOTICE.md TRADEMARKS.md "$APP/Contents/Resources/"
+ditto "$CEF_DIR/Chromium Embedded Framework.framework" \
+	"$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
+cp "$CEF_DIR/CREDITS.html" "$APP/Contents/Resources/CEF-CREDITS.html"
+HELPER="$APP/Contents/Frameworks/PadelGuaraniLive Helper.app"
+mkdir -p "$HELPER/Contents/MacOS"
+cp target/release/PadelGuaraniLiveHelper "$HELPER/Contents/MacOS/PadelGuaraniLive Helper"
+cp resources/CEFHelper-Info.plist "$HELPER/Contents/Info.plist"
 
 # Con varias identidades, Developer ID Application primero: es la de las versiones
 # publicadas, así una compilación local y una release comparten permisos.
@@ -146,6 +159,9 @@ if [ -z "$IDENTITY" ]; then
 	echo "Aviso: no hay certificado de firma; se usa firma ad-hoc y macOS volverá a pedir los permisos." >&2
 	IDENTITY=-
 fi
+codesign --force --deep --sign "$IDENTITY" \
+	"$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
+codesign --force --deep --sign "$IDENTITY" "$HELPER"
 codesign --force --sign "$IDENTITY" --entitlements resources/entitlements.plist "$APP"
 echo "Listo: $APP ($VERSION)"
 

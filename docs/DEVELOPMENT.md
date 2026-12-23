@@ -16,6 +16,8 @@ cargo test                   # tests, including UI tests in a headless window (r
 
 Cargo generates `target/debug/PadelGuaraniLive` for development and `target/release/PadelGuaraniLive` for release builds. The internal Cargo package name remains `midulive`.
 
+CEF browser sources require the app bundle; they do not work when running the executable directly with Cargo. Build it with `./scripts/bundle.sh --no-install` and open `dist/PadelGuaraniLive.app` to test CEF. The bundled app initializes CEF at startup, before the macOS event loop, so browser sources can switch engines while it is running.
+
 `bundle.sh` signs with the **Developer ID Application** certificate in your keychain, or else the first code-signing identity (or `MIDULIVE_SIGN_IDENTITY`), so macOS keeps camera, mic and screen permissions between builds. If Midulive is open, the new build is installed as soon as you quit it.
 
 ## Platform credentials

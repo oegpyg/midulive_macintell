@@ -3,9 +3,10 @@
 use super::main_view::{Devices, MainView};
 use super::{AppIcon, dropdown, palette, parse_hex_color, pick_path};
 use crate::config::{
-    BROWSER_FPS, BrowserSource, COUNTDOWN_MAX_SECS, ChatBackground, ChatFeed, ChatPlatforms,
-    ChatPreset, Countdown, CountdownFont, CountdownFormat, CountdownState, CountdownWeight, Crop,
-    Effects, Mask, Platform, Source, SourceKind, TwitchAlertStyle, VIDEO_PLAYBACK_SPEEDS, now_ms,
+    BROWSER_FPS, BrowserEngine, BrowserSource, COUNTDOWN_MAX_SECS, ChatBackground, ChatFeed,
+    ChatPlatforms, ChatPreset, Countdown, CountdownFont, CountdownFormat, CountdownState,
+    CountdownWeight, Crop, Effects, Mask, Platform, Source, SourceKind, TwitchAlertStyle,
+    VIDEO_PLAYBACK_SPEEDS, now_ms,
 };
 use crate::engine::devices::{self, DeviceInfo, DisplayInfo};
 use crate::i18n::tr;
@@ -1084,6 +1085,16 @@ impl SourceEditor {
         });
     }
 
+    fn set_browser_engine(&mut self, engine: BrowserEngine, cx: &mut Context<Self>) {
+        self.change(cx, |source| match &mut source.kind {
+            SourceKind::Browser(browser) if browser.engine != engine => {
+                browser.engine = engine;
+                true
+            }
+            _ => false,
+        });
+    }
+
     /// Interruptores y menús de los efectos (los campos van por `apply`).
     fn update_effects(&mut self, edit: impl FnOnce(&mut Effects), cx: &mut Context<Self>) {
         self.change(cx, |source| {
@@ -1426,7 +1437,9 @@ impl SourceEditor {
         let app: &App = cx;
         let id = self.source_id;
         let editor = cx.entity().downgrade();
+        let fps_editor = editor.clone();
         let current = browser.fps;
+        let current_engine = browser.engine;
         let fps = Button::new("browser-fps")
             .outline()
             .small()
@@ -1434,7 +1447,7 @@ impl SourceEditor {
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for fps in BROWSER_FPS {
-                    let editor = editor.clone();
+                    let editor = fps_editor.clone();
                     menu = menu.item(
                         PopupMenuItem::new(format!("{fps} fps"))
                             .checked(fps == current)
@@ -1454,6 +1467,26 @@ impl SourceEditor {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.main.update(cx, |m, _| m.reload_source(id)).ok();
             }));
+        let engine = Button::new("browser-engine")
+            .outline()
+            .small()
+            .label(current_engine.label())
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                for engine in [BrowserEngine::WebKit, BrowserEngine::Cef] {
+                    let editor = editor.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(engine.label())
+                            .checked(engine == current_engine)
+                            .on_click(move |_, _, cx| {
+                                editor
+                                    .update(cx, |this, cx| this.set_browser_engine(engine, cx))
+                                    .ok();
+                            }),
+                    );
+                }
+                menu
+            });
         vec![
             row("URL", h_flex().gap_2().child(div().flex_1().child(Input::new(&fields.url))).child(reload), app),
             row(
@@ -1465,6 +1498,7 @@ impl SourceEditor {
                             .gap_2()
                             .child(Input::new(&fields.size[0]).prefix(div().text_xs().child(tr("An", "W"))))
                             .child(Input::new(&fields.size[1]).prefix(div().text_xs().child(tr("Al", "H"))))
+                            .child(engine)
                             .child(fps),
                     )
                     .child(

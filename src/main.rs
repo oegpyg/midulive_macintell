@@ -61,7 +61,11 @@ fn main() {
         objc2_core_foundation::CFRunLoop::run();
         return;
     }
+    #[cfg(target_os = "macos")]
+    platform::cef::prepare_application();
     ui::run();
+    #[cfg(target_os = "macos")]
+    platform::cef::shutdown();
 }
 
 /// ¿Está la opción `name` entre los argumentos?

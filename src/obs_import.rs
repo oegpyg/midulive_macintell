@@ -991,6 +991,7 @@ impl Importer<'_> {
                         };
                         let browser = crate::config::BrowserSource {
                             url: url.to_string(),
+                            engine: crate::config::BrowserEngine::WebKit,
                             width: page.0.round().clamp(16.0, 4096.0) as u32,
                             height: page.1.round().clamp(16.0, 4096.0) as u32,
                             fps: fps.clamp(1, 60) as u32,

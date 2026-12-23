@@ -999,6 +999,8 @@ pub enum SourceKind {
 pub struct BrowserSource {
     /// URL http(s) o ruta de un archivo HTML local.
     pub url: String,
+    /// Motor para renderizar la página.
+    pub engine: BrowserEngine,
     /// Tamaño de la página en píxeles CSS.
     pub width: u32,
     pub height: u32,
@@ -1010,6 +1012,22 @@ pub struct BrowserSource {
     pub css: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BrowserEngine {
+    #[default]
+    WebKit,
+    Cef,
+}
+
+impl BrowserEngine {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::WebKit => tr("WebKit", "WebKit"),
+            Self::Cef => "CEF",
+        }
+    }
+}
+
 pub const BROWSER_DEFAULT_CSS: &str =
     "body { background-color: rgba(0, 0, 0, 0); margin: 0 auto; overflow: hidden; }";
 pub const BROWSER_FPS: [u32; 5] = [10, 15, 24, 30, 60];
@@ -1018,6 +1036,7 @@ impl Default for BrowserSource {
     fn default() -> Self {
         Self {
             url: String::new(),
+            engine: BrowserEngine::WebKit,
             width: 1920,
             height: 1080,
             fps: 30,
@@ -3214,6 +3233,15 @@ mod canvas_tests {
             Some("file:///Users/yo/overlay.html".into())
         );
         assert!(url("~/overlay.html").unwrap().starts_with("file:///"));
+    }
+
+    #[test]
+    fn browser_engine_defaults_to_webkit_for_existing_profiles() {
+        let browser: BrowserSource = serde_json::from_str(
+            r#"{"url":"https://example.com","width":1280,"height":720,"fps":30,"adaptive_fps":false,"css":""}"#,
+        )
+        .unwrap();
+        assert_eq!(browser.engine, BrowserEngine::WebKit);
     }
 
     #[test]

@@ -14,7 +14,7 @@ fn main() {
     let plist = root.join("resources/Info.plist");
     println!("cargo:rerun-if-changed={}", plist.display());
     println!(
-        "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
+        "cargo:rustc-link-arg-bin=PadelGuaraniLive=-Wl,-sectcreate,__TEXT,__info_plist,{}",
         plist.display()
     );
 

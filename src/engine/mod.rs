@@ -1,6 +1,8 @@
 pub mod audio;
 pub mod browser;
 pub mod capture;
+#[cfg(target_os = "macos")]
+pub mod cef_browser;
 pub mod compositor;
 pub mod core;
 pub mod devices;
@@ -78,11 +80,21 @@ pub fn start_capture(
             consuming.clone(),
             video.fps,
         )),
-        CaptureKey::Browser(source) => Arc::new(browser::BrowserCapture::start(
-            source,
-            slot,
-            consuming.clone(),
-        )),
+        CaptureKey::Browser(source) => {
+            #[cfg(target_os = "macos")]
+            if source.engine == crate::config::BrowserEngine::Cef {
+                return Arc::new(cef_browser::CefCapture::start(
+                    source,
+                    slot,
+                    consuming.clone(),
+                ));
+            }
+            Arc::new(browser::BrowserCapture::start(
+                source,
+                slot,
+                consuming.clone(),
+            ))
+        }
     }
 }
 

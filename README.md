@@ -27,6 +27,7 @@
 - **Horizontal and vertical at the same time**: a second 9:16 canvas with its own layout for TikTok, Instagram and YouTube Shorts.
 - **Twitch and YouTube built in**: sign in and the stream key sets itself. Both chats in one panel, stream title and category without leaving the app, Twitch Enhanced Broadcasting.
 - **Sources**: screen, window, camera, mic, images, video, text, countdowns, web pages and on-screen chat; choose a cut, fade, slide or horizontal wipe and set a duration for each source when showing or hiding it. The wipe reveals left-to-right when showing and hides right-to-left without moving the source. Scenes also support cut, fade and fade-to-black transitions.
+- **Browser sources** can use WebKit by default or Chromium Embedded Framework (CEF) for pages that need Chromium's rendering. Choose the engine in the browser source properties. CEF is bundled with apps produced by `scripts/bundle.sh`; CEF browser subprocesses run with CEF's sandbox enabled.
 - **Camera background removal** without a green screen, using Vision (and the Neural Engine on Apple Silicon).
 - **Recording** to MP4 straight from the stream, no second encode. The file stays playable even if your Mac loses power. Instant replay keeps a configurable recent segment and adds it to the active scene as a video source. Toggle **Replay buffer** in the controls panel or **Settings → Recording → Instant replay** without stopping the stream or recording; the choice is saved. You can also change its duration (1–60 seconds) while live: the segment closes at the next keyframe after reaching the new duration. Re-enabling starts a fresh buffer and does not delete saved clips.
 - **Built for long streams**: adaptive bitrate when your upload struggles, and cameras, mics and captures that recover by themselves.
@@ -102,4 +103,4 @@ Midulive is free software under the [GNU GPL v3](LICENSE), with two [additional 
 - **Credit**: anything built from Midulive must say *"Based on Midulive by midudev"* in its About window.
 - **Name and icon**: forks need their own name and icon. See [TRADEMARKS.md](TRADEMARKS.md).
 
-Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Platform logos are trademarks of their owners.
+Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md); bundled Chromium/CEF attributions are in `CEF-CREDITS.html` inside the app. Platform logos are trademarks of their owners.

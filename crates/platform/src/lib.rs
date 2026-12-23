@@ -18,6 +18,8 @@
 pub mod aac;
 pub mod av;
 pub mod capture;
+#[cfg(target_os = "macos")]
+pub mod cef;
 pub mod cf;
 pub mod cg;
 pub mod ci;

@@ -63,11 +63,11 @@ only to identify each service, and is not affiliated with or endorsed by any of 
 
 ## Rust crates
 
-- [MIT License](#MIT) (374)
+- [MIT License](#MIT) (376)
 - [Apache License 2.0](#Apache-2.0) (26)
 - [Unicode License v3](#Unicode-3.0) (24)
 - [BSD 3-Clause "New" or "Revised" License](#BSD-3-Clause) (9)
-- [ISC License](#ISC) (4)
+- [ISC License](#ISC) (5)
 - [BSD Zero Clause License](#0BSD) (2)
 - [zlib License](#Zlib) (2)
 - [BSD 2-Clause "Simplified" License](#BSD-2-Clause) (1)
@@ -1721,6 +1721,28 @@ Usada por:
 // WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+```
+
+### <a id="ISC"></a>ISC License
+
+Usada por:
+
+- [libloading 0.9.1](https://github.com/nagisa/rust_libloading/)
+
+```
+Copyright © 2015, Simonas Kazlauskas
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted, provided that the above copyright notice and this permission notice appear
+in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
 
 ```
 
@@ -5477,6 +5499,8 @@ Usada por:
 - [accesskit_consumer 0.38.0](https://github.com/AccessKit/accesskit)
 - [accesskit_macos 0.26.3](https://github.com/AccessKit/accesskit)
 - [block2 0.6.2](https://github.com/madsmtm/objc2)
+- [cef-dll-sys 158.1.1+158.0.7](https://github.com/tauri-apps/cef-rs)
+- [cef 158.1.1+158.0.7](https://github.com/tauri-apps/cef-rs)
 - [chrono 0.4.45](https://github.com/chronotope/chrono)
 - [dispatch2 0.3.1](https://github.com/madsmtm/objc2)
 - [granit-parser 1.3.0](https://github.com/bourumir-wyngs/granit-parser)
